@@ -1,4 +1,6 @@
-import type { CombatStats, ElementType, MonsterDef, SkillDef } from '@/types/game';
+import { getActiveSetBonuses, getEffectiveSetPieceCount, getSkillTransformation } from '@/engine/stats';
+import { HERO_BY_ID } from '@/data/heroes';
+import type { CombatStats, ElementType, EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 export interface DamageResult { amount: number; rawAmount: number; critical: boolean; element: ElementType; reduction: number; }
 export interface HealResult { amount: number; overflow: number; }
@@ -12,3 +14,22 @@ export const calculateHealing = (caster: CombatStats, targetCurrentHp: number, t
 export const calculateShield = (caster: CombatStats, multiplier: number): number => Math.round(caster.maxHp * multiplier + caster.damage * 0.5);
 export const applyDamage = (currentHp: number, damage: number): number => Math.max(0, currentHp - Math.max(0, Math.round(damage)));
 export const applyHealing = (currentHp: number, maxHp: number, healing: number): number => Math.min(maxHp, currentHp + Math.max(0, Math.round(healing)));
+
+export const getSetTransformation = (heroId: HeroId, equipment: EquipmentItem[]): string | undefined => getSkillTransformation(equipment, HERO_BY_ID[heroId]);
+
+export const calculateTransformedSkillDamage = (heroId: HeroId, equipment: EquipmentItem[], attacker: CombatStats, defender: Pick<MonsterDef, 'armor' | 'allResist'>, skill: SkillDef, random = Math.random): DamageResult => {
+  const result = calculateSkillDamage(attacker, defender, skill, random);
+  const pieces = getEffectiveSetPieceCount(equipment, HERO_BY_ID[heroId].setId);
+  const multiplier = pieces >= 6 ? 1.35 : pieces >= 4 ? 1.15 : pieces >= 2 ? 1.08 : 1;
+  return { ...result, amount: Math.max(1, Math.round(result.amount * multiplier)), rawAmount: Math.round(result.rawAmount * multiplier) };
+};
+
+export const calculateHolyOverflowSmite = (caster: CombatStats, overflow: number, defender: Pick<MonsterDef, 'armor' | 'allResist'>, random = Math.random): DamageResult => {
+  const raw = Math.max(0, overflow);
+  const reduction = calculateDamageReduction(defender.armor, defender.allResist, 'holy');
+  const critical = rollCritical(caster.critChance, random);
+  const amount = raw * (critical ? caster.critDamage : 1) * (1 - reduction);
+  return { amount: Math.max(0, Math.round(amount)), rawAmount: Math.round(raw), critical, element: 'holy', reduction };
+};
+
+export const getSetCombatTags = (heroId: HeroId, equipment: EquipmentItem[]): string[] => getActiveSetBonuses(equipment, HERO_BY_ID[heroId].setId).map((bonus) => bonus.effectId ?? bonus.description);

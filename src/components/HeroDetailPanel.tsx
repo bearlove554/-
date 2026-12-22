@@ -1,0 +1,21 @@
+import type { ReactElement } from 'react';
+import { HERO_BY_ID } from '@/data/heroes';
+import { SET_BY_ID } from '@/data/sets';
+import { getActiveSetBonuses, getEffectiveSetPieceCount } from '@/engine/stats';
+import { useGameStore } from '@/store/gameStore';
+import { Tooltip } from '@/components/Tooltip';
+import type { EquipmentItem, EquipSlot, HeroId } from '@/types/game';
+
+const slots: Array<[EquipSlot, string]> = [['helm', '头盔'], ['shoulders', '肩甲'], ['chest', '胸甲'], ['gloves', '手套'], ['belt', '腰带'], ['pants', '腿甲'], ['boots', '战靴'], ['weapon', '武器'], ['offhand', '副手'], ['amulet', '护符'], ['ring1', '戒指1'], ['ring2', '戒指2']];
+
+export function HeroDetailPanel({ heroId }: { heroId: HeroId }): ReactElement {
+  const hero = HERO_BY_ID[heroId]; const runtime = useGameStore((state) => state.party[heroId]); const equipped = useGameStore((state) => state.equipped[heroId]);
+  const items = Object.values(equipped).filter((item): item is EquipmentItem => Boolean(item)); const set = SET_BY_ID[hero.setId]; const count = getEffectiveSetPieceCount(items, hero.setId); const active = getActiveSetBonuses(items, hero.setId);
+  return <div className="space-y-3"><div className="rounded border border-zinc-800 bg-zinc-900/70 p-3"><div className="flex justify-between"><div><div className="text-xl font-black" style={{ color: hero.color }}>{hero.name}</div><div className="text-xs text-zinc-500">{hero.title} · {hero.role} · Lv.{runtime.level}</div></div><div className="text-right text-xs text-zinc-400">DPS <span className="text-emerald-300">{runtime.dps}</span><br />套装 <span style={{ color: set.color }}>{count}/6</span></div></div><div className="mt-3 grid grid-cols-2 gap-1.5 text-xs"><Stat label="伤害" value={runtime.stats.damage} /><Stat label="生命" value={runtime.maxHp} /><Stat label="护甲" value={runtime.stats.armor} /><Stat label="全抗" value={runtime.stats.allResist} /><Stat label="暴击" value={`${Math.round(runtime.stats.critChance * 100)}%`} /><Stat label="攻速" value={runtime.stats.attackSpeed.toFixed(2)} /></div></div>
+    <div><div className="mb-2 text-xs font-bold text-amber-200">12 槽装备</div><div className="grid grid-cols-2 gap-1.5">{slots.map(([slot, label]) => <EquipmentSlot key={slot} label={label} item={equipped[slot]} />)}</div></div>
+    <div className="rounded border border-zinc-800 bg-zinc-900/40 p-2"><div className="font-bold" style={{ color: set.color }}>{set.name} · 已装备 {count}/6</div>{active.length === 0 && <div className="mt-1 text-[11px] text-zinc-600">再装备 {Math.max(0, 2 - count)} 件激活第一档。</div>}{set.bonuses.map((bonus) => <div key={bonus.pieces} className={`mt-1 text-[11px] leading-relaxed ${count >= bonus.pieces ? 'text-emerald-300' : 'text-zinc-600'}`}>{count >= bonus.pieces ? '✓' : '○'} {bonus.pieces}件：{bonus.description}</div>)}</div>
+    <div><div className="mb-2 text-xs font-bold text-amber-200">技能与套装变形</div>{hero.skills.map((skill, index) => <div key={skill.id} className="mb-1 rounded border border-zinc-800 bg-zinc-900/50 p-2"><div className={`text-xs font-bold ${skill.isUltimate ? 'text-amber-200' : 'text-zinc-200'}`}>{index === 3 ? '终极 · ' : ''}{skill.name}</div><div className="mt-1 text-[11px] leading-relaxed text-zinc-500">{skill.description}</div>{index === 1 && count >= 6 && <div className="mt-1 text-[11px] font-bold text-orange-300">已变形：{set.bonuses[2].skillTransform}</div>}</div>)}</div></div>;
+}
+
+function EquipmentSlot({ label, item }: { label: string; item?: EquipmentItem }): ReactElement { return <div className="group relative rounded border border-zinc-800 bg-zinc-950/70 p-2"><div className="text-[10px] text-zinc-600">{label}</div>{item ? <><div className="truncate text-[11px] font-bold text-zinc-200">{item.name}</div><div className="text-[10px] text-zinc-500">{item.affixes.length} 条词缀</div><div className="invisible absolute bottom-full left-0 z-30 mb-1 group-hover:visible"><Tooltip item={item} /></div></> : <div className="py-1 text-[11px] text-zinc-700">空槽</div>}</div>; }
+function Stat({ label, value }: { label: string; value: number | string }): ReactElement { return <div className="flex justify-between rounded bg-zinc-950/60 px-2 py-1.5"><span className="text-zinc-500">{label}</span><span className="font-bold text-zinc-200">{value}</span></div>; }

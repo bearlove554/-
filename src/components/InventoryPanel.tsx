@@ -1,0 +1,16 @@
+import { useMemo, useState, type ReactElement } from 'react';
+import { HEROES } from '@/data/heroes';
+import { useGameStore } from '@/store/gameStore';
+import { Tooltip } from '@/components/Tooltip';
+import type { EquipmentItem, HeroId, ItemRarity } from '@/types/game';
+
+const rarityNames: Record<ItemRarity, string> = { common: '白', magic: '蓝', rare: '黄', legendary: '橙', set: '绿' };
+const rarityColors: Record<ItemRarity, string> = { common: '#e5e7eb', magic: '#67a7ff', rare: '#ffd166', legendary: '#ff9d4d', set: '#75e39b' };
+
+export function InventoryPanel(): ReactElement {
+  const bag = useGameStore((state) => state.bag); const heroId = useGameStore((state) => state.selectedHeroId); const equip = useGameStore((state) => state.equipItem); const salvageBasics = useGameStore((state) => state.salvageBasics); const [rarity, setRarity] = useState<ItemRarity | 'all'>('all'); const [heroFilter, setHeroFilter] = useState<HeroId | 'all'>('all');
+  const filtered = useMemo(() => bag.filter((item) => rarity === 'all' || item.rarity === rarity).filter((item) => heroFilter === 'all' || item.setId === HEROES.find((hero) => hero.id === heroFilter)?.setId), [bag, rarity, heroFilter]);
+  return <div className="space-y-3"><div className="flex items-center justify-between"><div className="text-sm font-bold text-amber-100">背包 · {bag.length}/60</div><button onClick={salvageBasics} className="rounded border border-zinc-700 px-2 py-1 text-[10px] text-zinc-300 hover:border-red-300">一键分解白蓝黄</button></div><div className="grid grid-cols-2 gap-1.5"><select value={rarity} onChange={(event) => setRarity(event.target.value as ItemRarity | 'all')} className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px]"><option value="all">全部稀有度</option>{Object.entries(rarityNames).map(([key, name]) => <option key={key} value={key}>{name}色</option>)}</select><select value={heroFilter} onChange={(event) => setHeroFilter(event.target.value as HeroId | 'all')} className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px]"><option value="all">全部英雄</option>{HEROES.map((hero) => <option key={hero.id} value={hero.id}>{hero.name}</option>)}</select></div>{filtered.length === 0 ? <div className="rounded border border-dashed border-zinc-700 p-5 text-center text-xs text-zinc-500">击败精英、首领或大秘境守护者获取传奇与套装装备。</div> : <div className="grid grid-cols-2 gap-2">{filtered.map((item) => <BagItem key={item.id} item={item} heroId={heroId} onEquip={() => equip(heroId, item)} />)}</div>}</div>;
+}
+
+function BagItem({ item, heroId, onEquip }: { item: EquipmentItem; heroId: HeroId; onEquip: () => void }): ReactElement { const color = rarityColors[item.rarity]; return <div className="group relative rounded border border-zinc-800 bg-zinc-900/70 p-2 hover:border-zinc-500"><div className="truncate text-[11px] font-bold" style={{ color }}>{item.name}</div><div className="mt-0.5 text-[10px] text-zinc-500">{item.slot} · {item.level}级 · {item.affixes.length}词缀</div><button onClick={onEquip} className="mt-2 w-full rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-200 hover:bg-emerald-900/50">装备给 {heroId === 'yanxiong' ? '言熊' : '选中英雄'}</button><div className="invisible absolute bottom-full left-0 z-30 mb-1 group-hover:visible"><Tooltip item={item} /></div></div>; }

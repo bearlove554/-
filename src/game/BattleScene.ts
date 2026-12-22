@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import { HEROES, HERO_BY_ID } from '@/data/heroes';
 import { createGreaterRift, getStageById } from '@/data/stages';
 import { ELITE_AFFIXES, MONSTER_BY_ID, MONSTERS, getElementTint, scaleMonster } from '@/data/monsters';
-import { calculateBasicDamage, calculateHealing, calculateIncomingDamage, calculateSkillDamage } from '@/engine/combatMath';
-import { rollEquipmentItem } from '@/engine/loot';
+import { calculateBasicDamage, calculateHealing, calculateIncomingDamage, calculateHolyOverflowSmite, calculateTransformedSkillDamage } from '@/engine/combatMath';
+import { rollLootDrop } from '@/engine/loot';
+import { getEffectiveSetPieceCount } from '@/engine/stats';
 import { addTinyDungeonSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
 import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
 import { useGameStore } from '@/store/gameStore';
@@ -137,20 +138,44 @@ export class BattleScene extends Phaser.Scene {
 
   private executeSkill(heroId: HeroId, skill: SkillDef, target: MonsterActor): void {
     const runtime = useGameStore.getState().party[heroId];
-    if (skill.targetMode === 'ally' || skill.targetMode === 'all-allies') { const recipients = skill.targetMode === 'ally' ? [this.lowestHealthHero()] : this.heroes; recipients.forEach((recipient) => { const current = useGameStore.getState().party[recipient.heroId]; const healing = calculateHealing(runtime.stats, current.hp, current.maxHp, skill.healingMultiplier ?? 1); useGameStore.getState().updateHero(recipient.heroId, { hp: Math.min(current.maxHp, current.hp + healing.amount) }); if (healing.amount > 0) this.spawnDamageNumber(recipient.x, recipient.y - 42, '+' + healing.amount, '#75e39c'); }); this.spawnEffect(skill.effectId, runtime.id === 'xiaoshuo' ? 380 : this.heroes.find((entry) => entry.heroId === heroId)?.x ?? 300, 360, getElementTint(skill.element)); return; }
+    const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    const pieces = getEffectiveSetPieceCount(equipment, HERO_BY_ID[heroId].setId);
+    if (skill.targetMode === 'ally' || skill.targetMode === 'all-allies') {
+      const recipients = skill.targetMode === 'ally' ? [this.lowestHealthHero()] : this.heroes;
+      recipients.forEach((recipient) => {
+        const current = useGameStore.getState().party[recipient.heroId];
+        const healing = calculateHealing(runtime.stats, current.hp, current.maxHp, skill.healingMultiplier ?? 1);
+        useGameStore.getState().updateHero(recipient.heroId, { hp: Math.min(current.maxHp, current.hp + healing.amount) });
+        if (healing.amount > 0) this.spawnDamageNumber(recipient.x, recipient.y - 42, '+' + healing.amount, '#75e39c');
+        if (heroId === 'xiaoshuo' && pieces >= 6 && healing.overflow > 0) {
+          const victim = this.closestMonster(recipient.x, recipient.y);
+          if (victim) { const smite = calculateHolyOverflowSmite(runtime.stats, healing.overflow, victim.def); this.applyMonsterDamage(victim, smite.amount, smite.critical, 'holy'); this.spawnEffect('holy/holy-smite', victim.x, victim.y, 0xfff3aa, 1.1); }
+        }
+      });
+      this.spawnEffect(skill.effectId, this.heroes.find((entry) => entry.heroId === heroId)?.x ?? 300, 360, getElementTint(skill.element));
+      return;
+    }
     const targets = skill.targetMode === 'all-enemies' ? this.monsters.filter((entry) => entry.alive) : skill.targetMode === 'area-enemy' ? this.monsters.filter((entry) => entry.alive && Math.hypot(entry.x - target.x, entry.y - target.y) <= (skill.radius ?? 90)) : [target];
-    targets.forEach((entry) => { const result = calculateSkillDamage(runtime.stats, entry.def, skill); this.applyMonsterDamage(entry, result.amount, result.critical, skill.element); });
+    targets.forEach((entry) => { const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill); this.applyMonsterDamage(entry, result.amount, result.critical, skill.element); });
     this.spawnEffect(skill.effectId, target.x, target.y, getElementTint(skill.element));
+    if (heroId === 'yanxiong' && pieces >= 6) { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', target.x + wave * 38 - 38, target.y, 0xd99a58, 0.9); this.spawnEffect('summon/summon-rise', target.x, target.y - 36, 0xd99a58, 0.8); }
+    if (heroId === 'laopeng' && pieces >= 6) for (let meteor = 0; meteor < 5; meteor += 1) this.spawnEffect('fire/meteor', 720 + Math.random() * 300, 160 + Math.random() * 260, 0xff8a32, 0.7);
+    if (heroId === 'laosi' && pieces >= 6) { this.spawnEffect('shadow/shadow-tendrils', target.x - 30, target.y, 0x9b8afb, 0.8); this.spawnEffect('projectiles/homing-missile', target.x + 20, target.y - 20, 0x64c6b2, 0.8); }
+    if (heroId === 'xiaoshuo' && pieces >= 6) this.spawnEffect('holy/holy-smite', target.x, target.y, 0xfff3aa, 1.1);
   }
 
   private castUltimate(heroId: HeroId): void {
     const config = HERO_BY_ID[heroId]; const skill = config.skills[3]; const runtime = useGameStore.getState().party[heroId];
     const target = this.closestMonster(500, 350); if (!target && skill.targetMode !== 'all-allies') return;
     if (skill.targetMode === 'all-allies') this.heroes.forEach((actor) => { const current = useGameStore.getState().party[actor.heroId]; useGameStore.getState().updateHero(actor.heroId, { hp: current.maxHp, alive: true }); });
-    else this.monsters.filter((entry) => entry.alive).forEach((entry) => { const result = calculateSkillDamage(runtime.stats, entry.def, skill, () => 0.01); this.applyMonsterDamage(entry, result.amount, true, skill.element); });
+    else this.monsters.filter((entry) => entry.alive).forEach((entry) => { const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((item): item is NonNullable<typeof item> => Boolean(item)); const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill, () => 0.01); this.applyMonsterDamage(entry, result.amount, true, skill.element); });
     this.spawnEffect(skill.effectId, target?.x ?? 460, target?.y ?? 330, getElementTint(skill.element), 1.2);
     this.cameras.main.shake(260, 0.012); this.addCombatLog('damage', config.name + ' 释放「' + skill.name + '」，战场被像素特效撕裂！');
-    if (heroId === 'wangmengxin') for (const other of HEROES.filter((entry) => entry.id !== heroId)) this.spawnEffect(other.skills[3].effectId, 400 + Math.random() * 300, 260 + Math.random() * 120, getElementTint(other.element), 0.65);
+    if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 1.1); this.spawnEffect('summon/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 1.15); }
+    if (heroId === 'laopeng') for (let meteor = 0; meteor < 8; meteor += 1) this.spawnEffect('fire/meteor', 700 + Math.random() * 340, 140 + Math.random() * 300, 0xff8a32, 0.85);
+    if (heroId === 'laosi') { this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 1.2); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 0.7); }
+    if (heroId === 'xiaoshuo') for (const monster of this.monsters.filter((entry) => entry.alive)) this.spawnEffect('holy/holy-smite', monster.x, monster.y, 0xfff3aa, 0.9);
+    if (heroId === 'wangmengxin') for (const other of HEROES.filter((entry) => entry.id !== heroId)) { this.spawnEffect(other.skills[3].effectId, 400 + Math.random() * 300, 260 + Math.random() * 120, getElementTint(other.element), 0.65); this.addCombatLog('system', '萌新镜像同步释放：' + other.skills[3].name); }
   }
 
   private updateMonsters(dt: number): void {
@@ -178,7 +203,7 @@ export class BattleScene extends Phaser.Scene {
     if (state.inRift) { state.setRiftFloor(state.riftFloor + 1); this.time.delayedCall(1200, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
   }
 
-  private spawnLoot(x: number, y: number): void { const palette = ['#21124a', '#5d2aaf', '#c58cff', '#f0d8ff', '#ffffff']; const item = rollEquipmentItem(this.currentStage().level, 'legendary'); useGameStore.getState().addItem(item); this.spawnEffect('pickups/loot-beam', x, y, 0xc58cff, 1, { palette }); this.add.text(x, y + 58, item.name + ' · 遗忘之魂', { color: '#d8a6ff', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(36); this.addCombatLog('loot', '首领掉落：' + item.name + '，并获得遗忘之魂。'); }
+  private spawnLoot(x: number, y: number): void { const item = rollLootDrop(this.currentStage().isRift ? 'rift-guardian' : 'boss', this.currentStage().level, 25, useGameStore.getState().party.yanxiong.stats.primaryAttribute); useGameStore.getState().addItem(item); const color = item.beam === 'primal' ? 0xdc2626 : item.beam === 'set' ? 0x65d98a : 0xff9d4d; const palette = item.beam === 'primal' ? ['#450a0a', '#dc2626', '#fecaca'] : item.beam === 'set' ? ['#064e3b', '#65d98a', '#d1fae5'] : ['#7c2d12', '#ff9d4d', '#ffedd5']; this.spawnEffect('pickups/loot-beam', x, y, color, 1.15, { palette }); this.add.text(x, y + 58, item.name + ' · 自动拾取', { color: item.beam === 'set' ? '#75e39b' : item.beam === 'primal' ? '#fca5a5' : '#ffb26b', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(36); this.addCombatLog('loot', '首领掉落：' + item.name + '，已进入背包。'); }
   private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 1, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
   private spawnDamageNumber(x: number, y: number, value: string, color: string): void { const text = this.add.text(x, y, value, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: value.startsWith('+') ? '14px' : '15px', fontStyle: 'bold', stroke: '#180f22', strokeThickness: 3 }).setOrigin(0.5).setDepth(60); this.tweens.add({ targets: text, y: y - 28, alpha: 0, duration: 760, ease: 'Cubic.easeOut', onComplete: () => text.destroy() }); }
   private drawMonsterBar(monster: MonsterActor): void { monster.bars.clear(); const width = monster.def.isBoss ? 150 : 84; const ratio = Math.max(0, monster.hp / monster.def.maxHp); monster.bars.fillStyle(0x241c2e, 0.9).fillRect(monster.x - width / 2, monster.y - 31, width, 6); monster.bars.fillStyle(monster.def.isBoss ? 0xffbd5c : monster.def.kind === 'elite' ? 0x71b8ff : 0xe26969, 1).fillRect(monster.x - width / 2, monster.y - 31, width * ratio, 6); }

@@ -45,12 +45,14 @@ export interface SkillDef {
 
 export interface SetBonus {
   pieces: 2 | 4 | 6;
+  id?: string;
   description: string;
   damageMultiplier?: number;
   damageReduction?: number;
   attackSpeedMultiplier?: number;
   cooldownReduction?: number;
   skillTransform?: string;
+  effectId?: string;
 }
 
 export type SetId = 'earthshaker-bear' | 'starfall-arcana' | 'phantom-volley' | 'dawn-judgment' | 'rookie-ascension';
@@ -62,6 +64,7 @@ export interface SetDefinition {
   color: string;
   bonuses: SetBonus[];
   legendaryPower: string;
+  pieces: string[];
 }
 
 export interface HeroConfig {
@@ -97,6 +100,9 @@ export interface CombatStats {
   elementalBonus: Partial<Record<ElementType, number>>;
   setDamageMultiplier: number;
   setAttackSpeedMultiplier: number;
+  setPieces: number;
+  activeSetBonuses: SetBonus[];
+  shield: number;
 }
 
 export interface HeroRuntime {
@@ -154,20 +160,21 @@ export interface StageDef {
 }
 
 export type EquipSlot =
-  | 'head'
+  | 'helm'
   | 'shoulders'
   | 'chest'
   | 'gloves'
-  | 'bracers'
   | 'belt'
   | 'pants'
   | 'boots'
+  | 'weapon'
+  | 'offhand'
   | 'amulet'
   | 'ring1'
-  | 'ring2'
-  | 'weapon';
+  | 'ring2';
 
-export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary' | 'set' | 'ancient' | 'primal';
+export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary' | 'set';
+export type ItemQuality = 'normal' | 'ancient' | 'primal';
 export type AffixKind = 'primary' | 'secondary';
 
 export interface Affix {
@@ -183,6 +190,7 @@ export interface EquipmentItem {
   id: string;
   name: string;
   rarity: ItemRarity;
+  quality?: ItemQuality;
   slot: EquipSlot;
   level: number;
   icon: string;
@@ -190,8 +198,11 @@ export interface EquipmentItem {
   setId?: SetId;
   setName?: string;
   legendaryPower?: string;
+  powerId?: string;
+  enchantedAffixIndex?: number;
   ancient?: boolean;
   primal?: boolean;
+  beam?: 'none' | 'legendary' | 'set' | 'primal';
 }
 
 export interface CombatLogEntry {
@@ -216,5 +227,12 @@ export interface SaveData {
   currentStageId: string;
   riftFloor: number;
   gold: number;
+  forgottenSouls: number;
+  materials?: SalvageMaterials;
+}
+
+export interface SalvageMaterials {
+  reusableParts: number;
+  arcaneDust: number;
   forgottenSouls: number;
 }
