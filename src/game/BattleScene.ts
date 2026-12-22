@@ -8,13 +8,13 @@ import { getEffectiveSetPieceCount } from '@/engine/stats';
 import { playSound } from '@/engine/audio';
 import { saveToStorage } from '@/engine/save';
 import { SET_BY_ID } from '@/data/sets';
-import { addTinyDungeonSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
+import { customAssetPath, customHeroKey, customMonsterFile, preloadCustomSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
 import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
 import { useGameStore } from '@/store/gameStore';
 import type { HeroId, MonsterDef, SkillDef } from '@/types/game';
 
-interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
-interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; alive: boolean; }
+interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
+interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; alive: boolean; }
 
 const WORLD_WIDTH = 1120;
 const WORLD_HEIGHT = 560;
@@ -33,6 +33,12 @@ export class BattleScene extends Phaser.Scene {
 
   public preload(): void {
     preloadTinyDungeon(this, [0, ...HEROES.map((hero) => hero.spriteIndex), ...MONSTERS.map((entry) => entry.spriteIndex)]);
+    HEROES.forEach((hero) => preloadCustomSprite(this, customHeroKey(hero.id), 'hero_' + hero.id + '.png', 32, 32));
+    const loadedMonsterFiles = new Set<string>();
+    MONSTERS.forEach((monster) => { const file = customMonsterFile(monster.id); if (loadedMonsterFiles.has(file)) return; loadedMonsterFiles.add(file); const boss = file.startsWith('boss_'); preloadCustomSprite(this, 'custom-monster-' + file, file, boss ? 64 : 32, boss ? 64 : 32); });
+    ['forest', 'crypt', 'magma', 'abyss'].forEach((theme) => this.load.image('custom-floor-' + theme, customAssetPath('tiles/' + theme + '.png')));
+    this.load.image('custom-summon-slime', customAssetPath('summon_slime.png'));
+    this.load.image('custom-summon-turret', customAssetPath('summon_turret.png'));
   }
 
   public create(): void {
@@ -62,7 +68,8 @@ export class BattleScene extends Phaser.Scene {
     background.fillStyle(0x090d16, 1).fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     background.fillStyle(0x151b2b, 1).fillRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
     background.lineStyle(2, 0x423b52, 0.85).strokeRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
-    for (let row = 0; row < 7; row += 1) for (let column = 0; column < 20; column += 1) this.add.image(64 + column * 48, 112 + row * 48, 'tiny-tile-0000').setScale(3).setAlpha(0.14).setDepth(-90);
+    const initialTheme = useGameStore.getState().inRift ? 'abyss' : getStageById(useGameStore.getState().currentStageId).theme;
+    for (let row = 0; row < 13; row += 1) for (let column = 0; column < 35; column += 1) this.add.image(column * 32 + 16, row * 32 + 16, 'custom-floor-' + (initialTheme === 'rift' ? 'abyss' : initialTheme)).setAlpha(0.7).setDepth(-90);
     const banner = this.add.text(56, 32, '五雄暗黑纪元  ·  半自动远征', { color: '#f1c875', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '20px', fontStyle: 'bold' }).setDepth(20);
     banner.setShadow(2, 2, '#000000', 4, true, true);
     this.add.text(56, 58, '自动推进 · 手动终极 · PixelFX 战斗演出', { color: '#8d98ad', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px' }).setDepth(20);
@@ -71,7 +78,10 @@ export class BattleScene extends Phaser.Scene {
   private createHeroes(): void {
     this.heroes = HEROES.map((hero, index) => {
       const [x, y] = HERO_POSITIONS[index];
-      const sprite = addTinyDungeonSprite(this, hero.spriteIndex, x, y, 3).setDepth(30);
+      const sprite = this.add.sprite(x, y, customHeroKey(hero.id)).setScale(2.5).setDepth(30);
+      this.anims.create({ key: customHeroKey(hero.id) + '-idle', frames: this.anims.generateFrameNumbers(customHeroKey(hero.id), { start: 0, end: 1 }), frameRate: 2, repeat: -1 });
+      this.anims.create({ key: customHeroKey(hero.id) + '-attack', frames: this.anims.generateFrameNumbers(customHeroKey(hero.id), { start: 2, end: 3 }), frameRate: 10, repeat: 0 });
+      sprite.play(customHeroKey(hero.id) + '-idle');
       const label = this.add.text(x, y + 34, hero.name, { color: hero.color, fontSize: '13px', fontFamily: 'Microsoft YaHei, sans-serif', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(31);
       const bars = this.add.graphics().setDepth(31);
       return { heroId: hero.id, sprite, label, bars, x, y, attackTimer: index * 0.25, skillTimer: 1.2 + index * 0.4, skillIndex: 0, reviveTimer: 0 };
@@ -84,6 +94,7 @@ export class BattleScene extends Phaser.Scene {
     this.waveIndex = 0;
     this.waveTransitioning = false;
     if (useGameStore.getState().inRift) this.riftElapsed = 0;
+    const theme = this.currentStage().theme; this.children.list.filter((entry): entry is Phaser.GameObjects.Image => entry instanceof Phaser.GameObjects.Image && entry.depth === -90).forEach((tile) => tile.setTexture('custom-floor-' + (theme === 'rift' ? 'abyss' : theme)));
     this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; actor.attackTimer = 0.2; actor.skillTimer = 1; actor.skillIndex = 0; actor.reviveTimer = 0; actor.sprite.setAlpha(1); useGameStore.getState().updateHero(actor.heroId, { hp: runtime.maxHp, mp: runtime.maxMp, alive: true }); });
     this.spawnWave();
   }
@@ -103,8 +114,11 @@ export class BattleScene extends Phaser.Scene {
       if (def.kind === 'rift-guardian' && useGameStore.getState().inRift) { useGameStore.setState({ guardianSpawned: true }); const banner = this.add.text(WORLD_WIDTH / 2, 92, '秘境守卫降临！', { color: '#ffd166', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '30px', fontStyle: 'bold', stroke: '#391a12', strokeThickness: 7 }).setOrigin(0.5).setDepth(100); this.cameras.main.shake(600, 0.018); this.tweens.add({ targets: banner, alpha: 0, y: 66, delay: 1700, duration: 700, onComplete: () => banner.destroy() }); }
       const x = 820 + index * 74;
       const y = 250 + (index % 3) * 72;
-      const sprite = addTinyDungeonSprite(this, def.spriteIndex, x, y, def.isBoss ? 4 : 3).setTint(getElementTint(def.element)).setDepth(28);
-      if (def.kind === 'champion' || def.kind === 'elite' || def.isBoss) sprite.setTintFill(def.isBoss || def.kind === 'elite' ? 0xffc857 : 0x80bfff);
+      const file = customMonsterFile(base.id); const sprite = this.add.sprite(x, y, 'custom-monster-' + file).setScale(def.isBoss ? 1.45 : 2.2).setTint(getElementTint(def.element)).setDepth(28);
+      const animationKey = 'custom-monster-idle-' + file;
+      if (!this.anims.exists(animationKey)) this.anims.create({ key: animationKey, frames: this.anims.generateFrameNumbers('custom-monster-' + file, { start: 0, end: 1 }), frameRate: 2, repeat: -1 });
+      sprite.play(animationKey);
+      if (def.kind === 'champion' || def.kind === 'elite' || def.isBoss) sprite.setTint(def.isBoss || def.kind === 'elite' ? 0xffd48a : 0x9dcaff);
       const labelColor = def.isBoss ? '#ffc857' : def.kind === 'elite' ? '#ffd166' : def.kind === 'champion' ? '#79b8ff' : '#c6cbd6';
       const affixText = def.eliteAffixes?.map((affix) => ELITE_AFFIXES[affix].name).join('·');
       const label = this.add.text(x, y - 40, def.name + (affixText ? '  ◆' + affixText : ''), { color: labelColor, fontSize: def.isBoss ? '15px' : '11px', fontFamily: 'Microsoft YaHei, sans-serif', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(31);
@@ -135,6 +149,8 @@ export class BattleScene extends Phaser.Scene {
 
   private executeHeroAttack(actor: HeroActor, target: MonsterActor): void {
     const runtime = useGameStore.getState().party[actor.heroId];
+    actor.sprite.play(customHeroKey(actor.heroId) + '-attack', true);
+    actor.sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => actor.sprite.play(customHeroKey(actor.heroId) + '-idle', true));
     const config = HERO_BY_ID[actor.heroId];
     const useSkill = actor.skillTimer <= 0;
     const skill = useSkill ? config.skills[actor.skillIndex % 3] : undefined;
@@ -180,8 +196,9 @@ export class BattleScene extends Phaser.Scene {
     this.cameras.main.shake(260, 0.012); this.addCombatLog('damage', config.name + ' 释放「' + skill.name + '」，战场被像素特效撕裂！');
     if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 1.1); this.spawnEffect('summon/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 1.15); }
     if (heroId === 'laopeng') for (let meteor = 0; meteor < 8; meteor += 1) this.spawnEffect('fire/meteor', 700 + Math.random() * 340, 140 + Math.random() * 300, 0xff8a32, 0.85);
-    if (heroId === 'laosi') { this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 1.2); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 0.7); }
+    if (heroId === 'laosi') { const turret = this.add.image((target?.x ?? 780) - 42, (target?.y ?? 330) - 22, 'custom-summon-turret').setScale(2).setDepth(29); this.tweens.add({ targets: turret, y: turret.y - 10, alpha: 0, duration: 1800, onComplete: () => turret.destroy() }); this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 1.2); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 0.7); }
     if (heroId === 'xiaoshuo') for (const monster of this.monsters.filter((entry) => entry.alive)) this.spawnEffect('holy/holy-smite', monster.x, monster.y, 0xfff3aa, 0.9);
+    if (heroId === 'wangmengxin') { const slime = this.add.image(650, 220, 'custom-summon-slime').setScale(2.3).setDepth(29); this.tweens.add({ targets: slime, y: slime.y - 18, alpha: 0, duration: 2200, onComplete: () => slime.destroy() }); }
     if (heroId === 'wangmengxin') for (const other of HEROES.filter((entry) => entry.id !== heroId)) { this.spawnEffect(other.skills[3].effectId, 400 + Math.random() * 300, 260 + Math.random() * 120, getElementTint(other.element), 0.65); this.addCombatLog('system', '萌新镜像同步释放：' + other.skills[3].name); }
   }
 
