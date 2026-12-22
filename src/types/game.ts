@@ -103,6 +103,7 @@ export interface CombatStats {
   setPieces: number;
   activeSetBonuses: SetBonus[];
   shield: number;
+  paragonLevel: number;
 }
 
 export interface HeroRuntime {
@@ -214,7 +215,7 @@ export interface CombatLogEntry {
   amount?: number;
 }
 
-export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets';
+export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets' | 'codex';
 export type GameSpeed = 1 | 2;
 
 export interface SaveData {
@@ -229,7 +230,13 @@ export interface SaveData {
   gold: number;
   forgottenSouls: number;
   materials?: SalvageMaterials;
+  paragon?: ParagonData;
+  audio?: { muted: boolean; volume: number };
+  riftBestTime?: number;
+  ownedPowerIds?: string[];
 }
+
+export interface ParagonData { level: number; allocations: { primary: number; crit: number; attackSpeed: number; allResist: number }; }
 
 export interface SalvageMaterials {
   reusableParts: number;

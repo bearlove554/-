@@ -5,6 +5,9 @@ import { ELITE_AFFIXES, MONSTER_BY_ID, MONSTERS, getElementTint, scaleMonster } 
 import { calculateBasicDamage, calculateHealing, calculateIncomingDamage, calculateHolyOverflowSmite, calculateTransformedSkillDamage } from '@/engine/combatMath';
 import { rollLootDrop } from '@/engine/loot';
 import { getEffectiveSetPieceCount } from '@/engine/stats';
+import { playSound } from '@/engine/audio';
+import { saveToStorage } from '@/engine/save';
+import { SET_BY_ID } from '@/data/sets';
 import { addTinyDungeonSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
 import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
 import { useGameStore } from '@/store/gameStore';
@@ -24,6 +27,7 @@ export class BattleScene extends Phaser.Scene {
   private vfx!: PixelFxRenderer;
   private waveIndex = 0;
   private waveTransitioning = false;
+  private riftElapsed = 0;
 
   public constructor() { super('BattleScene'); }
 
@@ -43,6 +47,7 @@ export class BattleScene extends Phaser.Scene {
   public update(_time: number, delta: number): void {
     const state = useGameStore.getState();
     const dt = Math.min(0.08, delta / 1000) * state.gameSpeed;
+    if (state.inRift) { this.riftElapsed += dt; state.setRiftTimeLeft(180 - this.riftElapsed); if (this.riftElapsed >= 180) { this.addCombatLog('stage', '秘境时限已到，队伍返回营地。'); state.setRiftMode(false); } }
     this.vfx.update(dt);
     this.updateHeroes(dt);
     this.updateMonsters(dt);
@@ -78,6 +83,7 @@ export class BattleScene extends Phaser.Scene {
     this.monsters = [];
     this.waveIndex = 0;
     this.waveTransitioning = false;
+    if (useGameStore.getState().inRift) this.riftElapsed = 0;
     this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; actor.attackTimer = 0.2; actor.skillTimer = 1; actor.skillIndex = 0; actor.reviveTimer = 0; actor.sprite.setAlpha(1); useGameStore.getState().updateHero(actor.heroId, { hp: runtime.maxHp, mp: runtime.maxMp, alive: true }); });
     this.spawnWave();
   }
@@ -94,6 +100,7 @@ export class BattleScene extends Phaser.Scene {
       const base = MONSTER_BY_ID[chosenId];
       if (!base) continue;
       const def = scaleMonster(base, stage.level, useGameStore.getState().inRift ? useGameStore.getState().riftFloor : 0);
+      if (def.kind === 'rift-guardian' && useGameStore.getState().inRift) { useGameStore.setState({ guardianSpawned: true }); const banner = this.add.text(WORLD_WIDTH / 2, 92, '秘境守卫降临！', { color: '#ffd166', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '30px', fontStyle: 'bold', stroke: '#391a12', strokeThickness: 7 }).setOrigin(0.5).setDepth(100); this.cameras.main.shake(600, 0.018); this.tweens.add({ targets: banner, alpha: 0, y: 66, delay: 1700, duration: 700, onComplete: () => banner.destroy() }); }
       const x = 820 + index * 74;
       const y = 250 + (index % 3) * 72;
       const sprite = addTinyDungeonSprite(this, def.spriteIndex, x, y, def.isBoss ? 4 : 3).setTint(getElementTint(def.element)).setDepth(28);
@@ -131,8 +138,8 @@ export class BattleScene extends Phaser.Scene {
     const config = HERO_BY_ID[actor.heroId];
     const useSkill = actor.skillTimer <= 0;
     const skill = useSkill ? config.skills[actor.skillIndex % 3] : undefined;
-    if (useSkill && skill) { actor.skillIndex += 1; actor.skillTimer = skill.cooldown * (1 - runtime.stats.cooldownReduction); this.executeSkill(actor.heroId, skill, target); }
-    else { const result = calculateBasicDamage(runtime.stats, target.def, config.element); this.applyMonsterDamage(target, result.amount, result.critical, config.element); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); }
+    if (useSkill && skill) { playSound('magic'); actor.skillIndex += 1; actor.skillTimer = skill.cooldown * (1 - runtime.stats.cooldownReduction); this.executeSkill(actor.heroId, skill, target); }
+    else { const result = calculateBasicDamage(runtime.stats, target.def, config.element); this.applyMonsterDamage(target, result.amount, result.critical, config.element); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); playSound(result.critical ? 'crit' : 'melee'); }
     useGameStore.getState().updateHero(actor.heroId, { ultimateEnergy: Math.min(100, runtime.ultimateEnergy + (useSkill ? 10 : 6)), mp: Math.max(0, runtime.mp - (skill?.resourceCost ?? 0)) });
   }
 
@@ -194,16 +201,16 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private finishWave(): void {
-    this.waveTransitioning = true; const stage = this.currentStage(); useGameStore.getState().setRiftProgress(Math.round(((this.waveIndex + 1) / stage.waves) * 100));
-    this.time.delayedCall(700, () => { if (this.waveIndex + 1 < stage.waves) { this.waveIndex += 1; this.waveTransitioning = false; this.spawnWave(); } else { this.finishStage(); } });
+    this.waveTransitioning = true; const stage = this.currentStage(); const state = useGameStore.getState(); state.setRiftProgress(Math.round(((this.waveIndex + 1) / stage.waves) * 100));
+    this.time.delayedCall(700, () => { if (state.inRift && !state.guardianSpawned && this.waveIndex + 1 >= stage.waves - 1) { this.waveIndex += 1; this.waveTransitioning = false; this.spawnWave(); } else if (this.waveIndex + 1 < stage.waves) { this.waveIndex += 1; this.waveTransitioning = false; this.spawnWave(); } else { this.finishStage(); } });
   }
 
   private finishStage(): void {
-    const stage = this.currentStage(); const state = useGameStore.getState(); state.addGold(stage.rewardGold); state.addSouls(stage.rewardSouls); state.setRiftProgress(100); this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + stage.rewardGold + ' 金币与 ' + stage.rewardSouls + ' 遗忘之魂。');
-    if (state.inRift) { state.setRiftFloor(state.riftFloor + 1); this.time.delayedCall(1200, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
+    const stage = this.currentStage(); const state = useGameStore.getState(); state.addGold(stage.rewardGold); state.addSouls(stage.rewardSouls); if (typeof localStorage !== 'undefined') saveToStorage(state.exportSave()); state.setRiftProgress(100); this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + stage.rewardGold + ' 金币与 ' + stage.rewardSouls + ' 遗忘之魂。');
+    if (state.inRift) { state.clearRift(180 - state.riftTimeLeft); state.setRiftMode(true); this.time.delayedCall(1200, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
   }
 
-  private spawnLoot(x: number, y: number): void { const item = rollLootDrop(this.currentStage().isRift ? 'rift-guardian' : 'boss', this.currentStage().level, 25, useGameStore.getState().party.yanxiong.stats.primaryAttribute); useGameStore.getState().addItem(item); const color = item.beam === 'primal' ? 0xdc2626 : item.beam === 'set' ? 0x65d98a : 0xff9d4d; const palette = item.beam === 'primal' ? ['#450a0a', '#dc2626', '#fecaca'] : item.beam === 'set' ? ['#064e3b', '#65d98a', '#d1fae5'] : ['#7c2d12', '#ff9d4d', '#ffedd5']; this.spawnEffect('pickups/loot-beam', x, y, color, 1.15, { palette }); this.add.text(x, y + 58, item.name + ' · 自动拾取', { color: item.beam === 'set' ? '#75e39b' : item.beam === 'primal' ? '#fca5a5' : '#ffb26b', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(36); this.addCombatLog('loot', '首领掉落：' + item.name + '，已进入背包。'); }
+  private spawnLoot(x: number, y: number): void { const state = useGameStore.getState(); const stage = this.currentStage(); let riftLootIndex = 0; const drop = (): void => { const rolled = rollLootDrop(stage.isRift ? 'rift-guardian' : 'boss', stage.level, 25, state.party.yanxiong.stats.primaryAttribute); const setDef = SET_BY_ID[HERO_BY_ID.yanxiong.setId]; const item = stage.isRift ? riftLootIndex++ === 1 ? { ...rolled, rarity: 'set' as const, setId: setDef.id, setName: setDef.name, name: setDef.pieces[riftLootIndex % setDef.pieces.length], beam: 'set' as const } : { ...rolled, rarity: 'legendary' as const, beam: 'legendary' as const } : rolled; state.addItem(item); const color = item.beam === 'primal' ? 0xdc2626 : item.beam === 'set' ? 0x65d98a : 0xff9d4d; const palette = item.beam === 'primal' ? ['#450a0a', '#dc2626', '#fecaca'] : item.beam === 'set' ? ['#064e3b', '#65d98a', '#d1fae5'] : ['#7c2d12', '#ff9d4d', '#ffedd5']; this.spawnEffect('pickups/loot-beam', x + Math.random() * 70 - 35, y, color, 1.15, { palette }); this.addCombatLog('loot', '首领掉落：' + item.name + '，已进入背包。'); }; drop(); if (stage.isRift) { drop(); drop(); playSound('drop'); } }
   private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 1, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
   private spawnDamageNumber(x: number, y: number, value: string, color: string): void { const text = this.add.text(x, y, value, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: value.startsWith('+') ? '14px' : '15px', fontStyle: 'bold', stroke: '#180f22', strokeThickness: 3 }).setOrigin(0.5).setDepth(60); this.tweens.add({ targets: text, y: y - 28, alpha: 0, duration: 760, ease: 'Cubic.easeOut', onComplete: () => text.destroy() }); }
   private drawMonsterBar(monster: MonsterActor): void { monster.bars.clear(); const width = monster.def.isBoss ? 150 : 84; const ratio = Math.max(0, monster.hp / monster.def.maxHp); monster.bars.fillStyle(0x241c2e, 0.9).fillRect(monster.x - width / 2, monster.y - 31, width, 6); monster.bars.fillStyle(monster.def.isBoss ? 0xffbd5c : monster.def.kind === 'elite' ? 0x71b8ff : 0xe26969, 1).fillRect(monster.x - width / 2, monster.y - 31, width * ratio, 6); }

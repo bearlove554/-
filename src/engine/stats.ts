@@ -1,5 +1,6 @@
 import { POWER_BY_ID, SET_BY_ID } from '@/data/sets';
 import type { Affix, CombatStats, EquipmentItem, HeroConfig, SetBonus, SetId } from '@/types/game';
+import type { ParagonData } from '@/types/game';
 
 const affixTotal = (items: EquipmentItem[], id: string): number => items.flatMap((item) => item.affixes).filter((affix) => affix.id === id).reduce((sum, affix) => sum + affix.value, 0);
 const hasAffix = (items: EquipmentItem[], id: string): boolean => items.some((item) => item.affixes.some((affix) => affix.id === id));
@@ -9,12 +10,13 @@ export const getEffectiveSetPieceCount = (items: EquipmentItem[], setId: SetId):
 export const getActiveSetBonuses = (items: EquipmentItem[], setId: SetId): SetBonus[] => SET_BY_ID[setId].bonuses.filter((bonus) => getEffectiveSetPieceCount(items, setId) >= bonus.pieces);
 export const getSkillTransformation = (items: EquipmentItem[], hero: HeroConfig): string | undefined => getActiveSetBonuses(items, hero.setId).filter((bonus) => bonus.skillTransform).at(-1)?.skillTransform;
 
-export const calculateCombatStats = (hero: HeroConfig, level: number, equipment: EquipmentItem[] = [], suppliedBonuses: SetBonus[] = []): CombatStats => {
+export const calculateCombatStats = (hero: HeroConfig, level: number, equipment: EquipmentItem[] = [], suppliedBonuses: SetBonus[] = [], paragon?: ParagonData): CombatStats => {
   const safeLevel = Math.max(1, Math.floor(level));
   const setBonuses = suppliedBonuses.length > 0 ? suppliedBonuses : getActiveSetBonuses(equipment, hero.setId);
-  const strength = hero.baseStats.strength + hero.growth.strength * (safeLevel - 1) + affixTotal(equipment, 'strength');
-  const dexterity = hero.baseStats.dexterity + hero.growth.dexterity * (safeLevel - 1) + affixTotal(equipment, 'dexterity');
-  const intelligence = hero.baseStats.intelligence + hero.growth.intelligence * (safeLevel - 1) + affixTotal(equipment, 'intelligence');
+  const points = safeLevel >= 70 ? paragon?.allocations : undefined;
+  const strength = hero.baseStats.strength + hero.growth.strength * (safeLevel - 1) + affixTotal(equipment, 'strength') + (hero.primaryAttribute === 'strength' ? (points?.primary ?? 0) * 5 : 0);
+  const dexterity = hero.baseStats.dexterity + hero.growth.dexterity * (safeLevel - 1) + affixTotal(equipment, 'dexterity') + (hero.primaryAttribute === 'dexterity' ? (points?.primary ?? 0) * 5 : 0) + (points?.attackSpeed ?? 0) * 0.5;
+  const intelligence = hero.baseStats.intelligence + hero.growth.intelligence * (safeLevel - 1) + affixTotal(equipment, 'intelligence') + (hero.primaryAttribute === 'intelligence' ? (points?.primary ?? 0) * 5 : 0);
   const vitality = hero.baseStats.vitality + hero.growth.vitality * (safeLevel - 1) + affixTotal(equipment, 'vitality');
   const primary = hero.primaryAttribute === 'strength' ? strength : hero.primaryAttribute === 'dexterity' ? dexterity : intelligence;
   const setDamageMultiplier = 1 + setBonuses.reduce((sum, bonus) => sum + (bonus.damageMultiplier ?? 0), 0);
@@ -25,12 +27,12 @@ export const calculateCombatStats = (hero: HeroConfig, level: number, equipment:
     if (value > 0) elementalBonus[element] = value / 100;
   }
   const effectivePieces = getEffectiveSetPieceCount(equipment, hero.setId);
-  const critChance = Math.min(0.95, 0.05 + affixTotal(equipment, 'crit-chance') / 100 + (hero.id === 'laosi' && effectivePieces >= 2 ? 0.25 : 0));
+  const critChance = Math.min(0.95, 0.05 + affixTotal(equipment, 'crit-chance') / 100 + (hero.id === 'laosi' && effectivePieces >= 2 ? 0.25 : 0) + (points?.crit ?? 0) * 0.005);
   const critDamage = 1.5 + affixTotal(equipment, 'crit-damage') / 100;
   const maxHp = Math.round(260 + vitality * 18 + affixTotal(equipment, 'max-hp'));
   const maxMp = Math.round(110 + intelligence * 7 + affixTotal(equipment, 'max-mp'));
   const damage = Math.round((primary * 3.2 + strength * 0.35 + dexterity * 0.25 + intelligence * 0.25 + affixTotal(equipment, 'damage-flat')) * (1 + affixTotal(equipment, 'damage-percent') / 100 + affixTotal(equipment, 'skill-damage') / 100) * setDamageMultiplier);
-  return { level: safeLevel, primaryAttribute: hero.primaryAttribute, damage, maxHp, maxMp, armor: Math.round(strength * 2.2 + affixTotal(equipment, 'armor')), allResist: Math.round(intelligence * 1.4 + affixTotal(equipment, 'all-resist')), attackSpeed: Math.max(0.25, (0.72 + dexterity / 180 + affixTotal(equipment, 'attack-speed') / 100) * setAttackSpeedMultiplier), moveSpeed: Math.max(50, 100 + dexterity * 0.35 + affixTotal(equipment, 'move-speed')), critChance, critDamage, cooldownReduction: Math.min(0.75, affixTotal(equipment, 'cooldown-reduction') / 100 + (hero.id === 'laopeng' && effectivePieces >= 2 ? 0.12 : 0)), lifeOnHit: affixTotal(equipment, 'life-on-hit'), damageReduction: Math.min(0.85, setBonuses.reduce((sum, bonus) => sum + (bonus.damageReduction ?? 0), 0) + affixTotal(equipment, 'damage-reduction') / 100), elementalBonus, setDamageMultiplier, setAttackSpeedMultiplier, setPieces: effectivePieces, activeSetBonuses: setBonuses, shield: 0 };
+  return { level: safeLevel, primaryAttribute: hero.primaryAttribute, damage, maxHp, maxMp, armor: Math.round(strength * 2.2 + affixTotal(equipment, 'armor')), allResist: Math.round(intelligence * 1.4 + affixTotal(equipment, 'all-resist') + (points?.allResist ?? 0) * 5), attackSpeed: Math.max(0.25, (0.72 + dexterity / 180 + affixTotal(equipment, 'attack-speed') / 100 + (points?.attackSpeed ?? 0) * 0.005) * setAttackSpeedMultiplier), moveSpeed: Math.max(50, 100 + dexterity * 0.35 + affixTotal(equipment, 'move-speed')), critChance, critDamage, cooldownReduction: Math.min(0.75, affixTotal(equipment, 'cooldown-reduction') / 100 + (hero.id === 'laopeng' && effectivePieces >= 2 ? 0.12 : 0)), lifeOnHit: affixTotal(equipment, 'life-on-hit'), damageReduction: Math.min(0.85, setBonuses.reduce((sum, bonus) => sum + (bonus.damageReduction ?? 0), 0) + affixTotal(equipment, 'damage-reduction') / 100), elementalBonus, setDamageMultiplier, setAttackSpeedMultiplier, setPieces: effectivePieces, activeSetBonuses: setBonuses, shield: 0, paragonLevel: safeLevel >= 70 ? paragon?.level ?? 0 : 0 };
 };
 
 export const summarizeAffixes = (items: EquipmentItem[]): Affix[] => items.flatMap((item) => item.affixes);
