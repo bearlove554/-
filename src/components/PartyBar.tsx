@@ -1,0 +1,12 @@
+import { useEffect, type ReactElement } from 'react';
+import { HERO_BY_ID } from '@/data/heroes';
+import { useGameStore } from '@/store/gameStore';
+import type { HeroId } from '@/types/game';
+
+const heroOrder: HeroId[] = ['yanxiong', 'laopeng', 'laosi', 'xiaoshuo', 'wangmengxin'];
+
+export function PartyBar(): ReactElement {
+  const party = useGameStore((state) => state.party); const selectedHeroId = useGameStore((state) => state.selectedHeroId); const setSelectedHero = useGameStore((state) => state.setSelectedHero); const castUltimate = useGameStore((state) => state.castUltimate);
+  useEffect(() => { const handler = (event: KeyboardEvent) => { const index = Number(event.key) - 1; if (index >= 0 && index < heroOrder.length) castUltimate(heroOrder[index]); }; window.addEventListener('keydown', handler); return () => window.removeEventListener('keydown', handler); }, [castUltimate]);
+  return <div className="grid grid-cols-5 gap-2 border-t border-amber-200/15 bg-zinc-950/95 p-3 shadow-[0_-12px_40px_rgba(0,0,0,0.35)]">{heroOrder.map((heroId, index) => { const hero = HERO_BY_ID[heroId]; const runtime = party[heroId]; const ultReady = runtime.ultimateEnergy >= 100; return <button key={heroId} onClick={() => { setSelectedHero(heroId); if (ultReady) castUltimate(heroId); }} className={'group relative overflow-hidden rounded-md border px-3 py-2 text-left transition ' + (selectedHeroId === heroId ? 'border-amber-300/80 bg-amber-300/10' : 'border-zinc-700/80 bg-zinc-900/80 hover:border-zinc-500')}><div className="flex items-center justify-between"><span className="text-[11px] text-zinc-500">{index + 1}</span><span className="truncate text-sm font-bold" style={{ color: hero.color }}>{hero.name}</span><span className="text-[10px] text-zinc-500">Lv.{runtime.level}</span></div><div className="mt-1 h-1.5 overflow-hidden rounded bg-zinc-800"><div className="h-full bg-emerald-400 transition-all" style={{ width: String(Math.max(0, runtime.hp / runtime.maxHp) * 100) + '%' }} /></div><div className="mt-1 h-1 overflow-hidden rounded bg-zinc-800"><div className={'h-full transition-all ' + (ultReady ? 'bg-amber-200 shadow-[0_0_9px_#f5d06f]' : 'bg-amber-600/70')} style={{ width: String(runtime.ultimateEnergy) + '%' }} /></div><div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500"><span>{hero.title}</span><span className="text-zinc-300">DPS {runtime.dps}</span></div>{ultReady && <span className="absolute right-1 top-1 rounded bg-amber-200 px-1 text-[9px] font-black text-zinc-950">终极就绪</span>}</button>; })}</div>;
+}

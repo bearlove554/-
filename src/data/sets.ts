@@ -1,0 +1,9 @@
+import type { SetDefinition } from '@/types/game';
+
+export const SET_DEFINITIONS: SetDefinition[] = [
+  { id: 'earthshaker-bear', name: '震岳战熊', heroId: 'yanxiong', color: '#d99a58', legendaryPower: '裂地斩会留下持续震荡的余震区域。', bonuses: [{ pieces: 2, description: '裂地斩附加流血。' }, { pieces: 4, description: '狂熊咆哮减伤60%并聚怪。', damageReduction: 0.6 }, { pieces: 6, description: '裂地斩进化为三连地震波，并召唤岩熊分身。', skillTransform: '三连地震波' }] },
+  { id: 'starfall-arcana', name: '星陨秘典', heroId: 'laopeng', color: '#9f8cff', legendaryPower: '元素技能命中时有概率召唤额外符文。', bonuses: [{ pieces: 2, description: '冰、火、雷技能互相减少冷却。', cooldownReduction: 0.2 }, { pieces: 4, description: '释放技能获得元素护盾。', skillTransform: '元素护盾' }, { pieces: 6, description: '引导秘法洪流时每0.5秒自动坠落全符文陨石雨。', skillTransform: '陨石雨' }] },
+  { id: 'phantom-volley', name: '幽影千矢', heroId: 'laosi', color: '#64c6b2', legendaryPower: '翻滚后下一次攻击必定射出追踪箭。', bonuses: [{ pieces: 2, description: '翻滚零冷却缩减并加暴击。', damageMultiplier: 0.12 }, { pieces: 4, description: '箭塔同步释放多重箭。', skillTransform: '箭塔多重箭' }, { pieces: 6, description: '每次射击召唤暗影分身，箭幕分裂为追踪弹幕风暴。', skillTransform: '追踪弹幕风暴' }] },
+  { id: 'dawn-judgment', name: '晨曦审判', heroId: 'xiaoshuo', color: '#ffe28a', legendaryPower: '治疗技能会在目标脚下留下圣光领域。', bonuses: [{ pieces: 2, description: '治疗附带全队攻速光环。', attackSpeedMultiplier: 0.15 }, { pieces: 4, description: '护盾破碎造成范围眩晕。', skillTransform: '护盾爆裂' }, { pieces: 6, description: '溢出治疗100%转化为范围圣光天罚伤害。', skillTransform: '溢出天罚' }] },
+  { id: 'rookie-ascension', name: '萌新逆袭', heroId: 'wangmengxin', color: '#8de6a7', legendaryPower: '成长印记层数越高，召唤物越大。', bonuses: [{ pieces: 2, description: '召唤物继承本体100%双暴。', damageMultiplier: 0.1 }, { pieces: 4, description: '每次击杀叠加成长印记（+3%全伤，最多50层）。', damageMultiplier: 0.15 }, { pieces: 6, description: '释放大招召唤其余4位大哥的迷你镜像同步放大招。', skillTransform: '四位镜像' }] },
+];

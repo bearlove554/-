@@ -1,0 +1,14 @@
+import type { CombatStats, ElementType, MonsterDef, SkillDef } from '@/types/game';
+
+export interface DamageResult { amount: number; rawAmount: number; critical: boolean; element: ElementType; reduction: number; }
+export interface HealResult { amount: number; overflow: number; }
+
+export const calculateDamageReduction = (armor: number, allResist: number, element: ElementType): number => Math.min(0.85, Math.max(0, (element === 'physical' ? armor : allResist) / ((element === 'physical' ? armor : allResist) + 320)));
+export const rollCritical = (critChance: number, random = Math.random): boolean => random() < Math.min(1, Math.max(0, critChance));
+export const calculateSkillDamage = (attacker: CombatStats, defender: Pick<MonsterDef, 'armor' | 'allResist'>, skill: SkillDef, random = Math.random): DamageResult => { const critical = rollCritical(attacker.critChance, random); const elemental = attacker.elementalBonus[skill.element] ?? 0; const rawAmount = attacker.damage * skill.coefficient * (1 + elemental); const critAmount = critical ? rawAmount * attacker.critDamage : rawAmount; const reduction = calculateDamageReduction(defender.armor, defender.allResist, skill.element); return { amount: Math.max(1, Math.round(critAmount * (1 - reduction))), rawAmount: Math.round(rawAmount), critical, element: skill.element, reduction }; };
+export const calculateBasicDamage = (attacker: CombatStats, defender: Pick<MonsterDef, 'armor' | 'allResist'>, element: ElementType = 'physical', random = Math.random): DamageResult => calculateSkillDamage(attacker, defender, { id: 'basic', name: '基础攻击', description: '', element, targetMode: 'single-enemy', coefficient: 1, cooldown: 0, resourceCost: 0, effectId: 'impacts/hit-spark' }, random);
+export const calculateIncomingDamage = (attack: number, defender: CombatStats, element: ElementType = 'physical'): number => Math.max(1, Math.round(attack * (1 - calculateDamageReduction(defender.armor, defender.allResist, element)) * (1 - defender.damageReduction)));
+export const calculateHealing = (caster: CombatStats, targetCurrentHp: number, targetMaxHp: number, multiplier: number): HealResult => { const raw = Math.max(0, caster.damage * multiplier + caster.maxHp * 0.08); const amount = Math.min(Math.round(raw), Math.max(0, targetMaxHp - targetCurrentHp)); return { amount, overflow: Math.max(0, Math.round(raw) - amount) }; };
+export const calculateShield = (caster: CombatStats, multiplier: number): number => Math.round(caster.maxHp * multiplier + caster.damage * 0.5);
+export const applyDamage = (currentHp: number, damage: number): number => Math.max(0, currentHp - Math.max(0, Math.round(damage)));
+export const applyHealing = (currentHp: number, maxHp: number, healing: number): number => Math.min(maxHp, currentHp + Math.max(0, Math.round(healing)));
