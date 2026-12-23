@@ -126,6 +126,13 @@ export interface CombatStats {
   goldFind: number;
 }
 
+export interface ActiveBuff {
+  id: string;
+  label: string;
+  color: string;
+  expiresAt: number;
+}
+
 export interface HeroRuntime {
   id: HeroId;
   level: number;
@@ -139,6 +146,7 @@ export interface HeroRuntime {
   alive: boolean;
   dps: number;
   stats: CombatStats;
+  activeBuffs?: ActiveBuff[];
 }
 
 export type MonsterKind = 'normal' | 'champion' | 'elite' | 'boss' | 'rift-guardian';

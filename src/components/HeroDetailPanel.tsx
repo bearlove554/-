@@ -84,12 +84,23 @@ export function HeroDetailPanel({ heroId }: { heroId: HeroId }): ReactElement {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-1.5 text-xs">
           <Stat label="伤害" value={runtime.stats.damage} />
-          <Stat label="生命" value={runtime.maxHp} />
+          <Stat label="生命" value={`${Math.ceil(runtime.hp).toLocaleString()} / ${runtime.maxHp.toLocaleString()}`} />
+          <Stat label="护盾" value={Math.round(runtime.stats.shield).toLocaleString()} />
           <Stat label="护甲" value={runtime.stats.armor} />
           <Stat label="全抗" value={runtime.stats.allResist} />
-          <Stat label="暴击" value={`${Math.round(runtime.stats.critChance * 100)}%`} />
-          <Stat label="攻速" value={runtime.stats.attackSpeed.toFixed(2)} />
+          <Stat label="暴击 / 攻速" value={`${Math.round(runtime.stats.critChance * 100)}% / ${runtime.stats.attackSpeed.toFixed(2)}`} />
         </div>
+        {(runtime.activeBuffs ?? []).filter((b) => b.expiresAt > Date.now()).length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1 border-t border-white/5 pt-2">
+            {(runtime.activeBuffs ?? [])
+              .filter((b) => b.expiresAt > Date.now())
+              .map((buff) => (
+                <span key={buff.id} className="rounded bg-zinc-950/90 px-2 py-0.5 text-[10px] font-bold ring-1 ring-white/10" style={{ color: buff.color }}>
+                  ▲ {buff.label}
+                </span>
+              ))}
+          </div>
+        )}
       </div>
 
       <div className="rounded-lg border border-cyan-400/20 bg-cyan-950/15 p-2.5">
