@@ -96,15 +96,23 @@ export class BattleScene extends Phaser.Scene {
     const background = this.add.graphics().setDepth(-100);
     background.fillStyle(0x090d16, 1).fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     background.fillStyle(0x151b2b, 1).fillRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
-    background.lineStyle(2, 0x423b52, 0.85).strokeRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
-    background.lineStyle(7, 0x080910, 0.82).strokeRoundedRect(24, 74, WORLD_WIDTH - 48, 432, 18);
-    background.lineStyle(1, 0x8a7048, 0.32).strokeRoundedRect(39, 89, WORLD_WIDTH - 78, 402, 8);
     const activeStage = getStageById(useGameStore.getState().currentStageId);
     const initialTheme = useGameStore.getState().inRift ? 'rift' : activeStage.theme;
-    for (let row = 0; row < 13; row += 1) for (let column = 0; column < 35; column += 1) this.add.image(column * 32 + 16, row * 32 + 16, 'custom-floor-' + (initialTheme === 'rift' ? 'abyss' : initialTheme)).setAlpha(0.7).setDepth(-90);
-    const banner = this.add.text(56, 32, '五雄暗黑纪元  ·  半自动远征', { color: '#f1c875', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '20px', fontStyle: 'bold' }).setDepth(20);
+    for (let row = 0; row < 13; row += 1) {
+      for (let column = 0; column < 33; column += 1) {
+        this.add
+          .image(32 + column * 32 + 16, 82 + row * 32 + 16, 'custom-floor-' + (initialTheme === 'rift' ? 'abyss' : initialTheme))
+          .setAlpha(0.82)
+          .setDepth(-90);
+      }
+    }
+    const frame = this.add.graphics().setDepth(-80);
+    frame.lineStyle(8, 0x080910, 0.92).strokeRoundedRect(26, 76, WORLD_WIDTH - 52, 428, 16);
+    frame.lineStyle(2, 0x4b425c, 0.9).strokeRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 10);
+    frame.lineStyle(1, 0xd9a95a, 0.38).strokeRoundedRect(36, 86, WORLD_WIDTH - 72, 408, 7);
+    const banner = this.add.text(44, 24, '五雄暗黑纪元  ·  半自动远征', { color: '#f1c875', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '20px', fontStyle: 'bold' }).setDepth(20);
     banner.setShadow(2, 2, '#000000', 4, true, true);
-    this.add.text(56, 58, '自动推进 · 手动终极 · PixelFX 战斗演出', { color: '#8d98ad', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px' }).setDepth(20);
+    this.add.text(44, 50, '自动推进 · 手动终极 · PixelFX 战斗演出', { color: '#8d98ad', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px' }).setDepth(20);
     this.createAtmosphere(initialTheme);
   }
 
