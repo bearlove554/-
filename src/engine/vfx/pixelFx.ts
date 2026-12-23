@@ -2,7 +2,12 @@ import Phaser from 'phaser';
 import { clearFrame, composite, createFrame, createFx, type PixelFxFrame, type PixelFxInstance } from '@/vendor/pixelfx/core/index.js';
 import { effects } from '@/vendor/pixelfx/fx/index.js';
 
-interface ActivePixelFx { key: string; instance: PixelFxInstance; frame: PixelFxFrame; canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; output: Uint8ClampedArray; texture: Phaser.Textures.CanvasTexture; image: Phaser.GameObjects.Image; }
+export interface ActivePixelFx { key: string; instance: PixelFxInstance; frame: PixelFxFrame; canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; output: Uint8ClampedArray; texture: Phaser.Textures.CanvasTexture; image: Phaser.GameObjects.Image; elapsed: number; maxDuration: number; stoppedAt?: number; }
+
+export const PIXEL_FX_MAX_ACTIVE = 24;
+export const pixelFxMaxDuration = (instance: Pick<PixelFxInstance, 'meta'>): number => Math.min(1.35, instance.meta.duration ?? 0.9);
+export const shouldStopPixelFx = (elapsed: number, maxDuration: number, done: boolean): boolean => done || elapsed >= maxDuration;
+export const shouldRemovePixelFx = (elapsed: number, maxDuration: number, done: boolean): boolean => done || elapsed >= maxDuration + 0.35;
 
 export class PixelFxRenderer {
   private readonly scene: Phaser.Scene; private readonly active = new Map<string, ActivePixelFx>(); private sequence = 0;
@@ -22,10 +27,11 @@ export class PixelFxRenderer {
     const image = this.scene.add.image(x, y, texture).setOrigin(0.5).setScale(typeof options.scale === 'number' ? options.scale : 2.6).setDepth(900);
     if (typeof options.tint === 'number') image.setTint(options.tint);
     const instance = createFx(module, { ...options, x: 0, y: 0 });
-    this.active.set(key, { key, instance, frame, canvas, context, output, texture, image });
+    this.active.set(key, { key, instance, frame, canvas, context, output, texture, image, elapsed: 0, maxDuration: pixelFxMaxDuration(instance) });
+    while (this.active.size > PIXEL_FX_MAX_ACTIVE) { const oldest = this.active.keys().next().value; if (oldest) this.remove(oldest); }
     this.render(this.active.get(key) as ActivePixelFx); return key;
   }
-  public update(deltaSeconds: number): void { for (const effect of this.active.values()) { effect.instance.update(deltaSeconds); this.render(effect); if (effect.instance.done()) this.remove(effect.key); } }
+  public update(deltaSeconds: number): void { for (const effect of [...this.active.values()]) { effect.elapsed += deltaSeconds; const doneBeforeUpdate = effect.instance.done(); if (!doneBeforeUpdate && effect.elapsed >= effect.maxDuration && effect.stoppedAt === undefined) { effect.instance.stop(); effect.stoppedAt = effect.elapsed; } effect.instance.update(deltaSeconds); this.render(effect); if (shouldRemovePixelFx(effect.elapsed, effect.maxDuration, effect.instance.done())) this.remove(effect.key); } }
   public clear(): void { [...this.active.keys()].forEach((key) => this.remove(key)); }
   public destroy(): void { this.clear(); }
   private render(effect: ActivePixelFx): void { clearFrame(effect.frame); effect.instance.draw(effect.frame); composite(effect.frame, effect.output, null, 1); const imageData = effect.context.createImageData(effect.frame.w, effect.frame.h); imageData.data.set(effect.output); effect.context.putImageData(imageData, 0, 0); effect.texture.refresh(); }

@@ -39,6 +39,8 @@ export const PRIMARY_AFFIXES: AffixDefinition[] = [
   primary('area-damage', '范围伤害', 5, 20, '%', ['shoulders', 'gloves', 'amulet', 'ring1', 'ring2', 'offhand'], '对范围内额外目标造成伤害。'),
   primary('armor', '护甲', 35, 180, '', ARMOR_SLOTS, '降低受到的物理伤害。'),
   primary('max-hp', '最大生命', 80, 500, '', ALL_SLOTS, '直接提高最大生命值。'),
+  primary('extra-hits', '攻击次数', 1, 2, '', ['weapon', 'gloves', 'ring1', 'ring2'], '每次攻击额外造成指定次数的打击。'),
+  primary('combo-chance', '连击率', 4, 20, '%', ALL_SLOTS, '有概率触发一次额外连击。'),
 ];
 
 export const SECONDARY_AFFIXES: AffixDefinition[] = [
@@ -49,6 +51,9 @@ export const SECONDARY_AFFIXES: AffixDefinition[] = [
   secondary('thorns', '荆棘反伤', 25, 260, '', ALL_SLOTS, '受到近战攻击时反弹伤害。'),
   secondary('damage-reduction', '伤害减免', 2, 8, '%', ARMOR_SLOTS, '降低受到的所有伤害。'),
   secondary('move-speed', '移动速度', 2, 12, '%', ['boots'], '提高战场移动速度。'),
+  secondary('heal-reduction', '重伤减疗', 10, 50, '%', ALL_SLOTS, '使敌人的治疗与再生效果降低。'),
+  secondary('triumph-heal', '凯旋续航', 5, 25, '%', ALL_SLOTS, '每波结束时恢复全队生命。'),
+  secondary('aggro-bonus', '受击率', 5, 30, '%', ['helm', 'chest', 'belt', 'pants'], '提高敌人优先攻击你的概率。'),
 ];
 
 export const AFFIXES = [...PRIMARY_AFFIXES, ...SECONDARY_AFFIXES];

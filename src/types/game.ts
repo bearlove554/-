@@ -11,6 +11,17 @@ export type ElementType = 'physical' | 'fire' | 'ice' | 'lightning' | 'holy' | '
 export type PrimaryAttribute = 'strength' | 'dexterity' | 'intelligence';
 export type HeroRole = 'tank' | 'mage' | 'ranger' | 'support' | 'summoner';
 export type SkillTargetMode = 'single-enemy' | 'area-enemy' | 'all-enemies' | 'ally' | 'all-allies' | 'self';
+export type AutoSkillStrategy = 'balanced' | 'burst' | 'support';
+
+export interface PetAura {
+  magicFind: number;
+  goldFind: number;
+  critDamage: number;
+  comboChance: number;
+  extraHitChance: number;
+  triumphHeal: number;
+  healReduction: number;
+}
 
 export interface BaseStats {
   strength: number;
@@ -105,6 +116,14 @@ export interface CombatStats {
   shield: number;
   paragonLevel: number;
   ultimateDamageMultiplier?: number;
+  extraHits: number;
+  extraHitChance: number;
+  comboChance: number;
+  healReduction: number;
+  triumphHeal: number;
+  aggroBonus: number;
+  magicFind: number;
+  goldFind: number;
 }
 
 export interface HeroRuntime {
@@ -141,6 +160,9 @@ export interface MonsterDef {
   eliteAffixes?: EliteAffix[];
   isBoss?: boolean;
   description: string;
+  regenPerSecond?: number;
+  mutantPetId?: string;
+  isMutantPet?: boolean;
 }
 
 export interface StageDef {
@@ -231,7 +253,7 @@ export interface LootToast {
   at: number;
 }
 
-export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets' | 'codex' | 'skills';
+export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'merchant' | 'pets' | 'sets' | 'codex' | 'skills';
 export type GameSpeed = 1 | 2;
 
 export interface SaveData {
@@ -251,6 +273,9 @@ export interface SaveData {
   riftBestTime?: number;
   ownedPowerIds?: string[];
   skillTrees?: Record<HeroId, string[]>;
+  strategies?: Partial<Record<HeroId, AutoSkillStrategy>>;
+  ownedPetIds?: string[];
+  activePetIds?: string[];
 }
 
 export interface ParagonData { level: number; allocations: { primary: number; crit: number; attackSpeed: number; allResist: number }; }

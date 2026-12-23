@@ -36,7 +36,7 @@ export const HEROES: HeroConfig[] = [
     setId: 'starfall-arcana',
     skills: [
       skill({ id: 'arcane-bolt', name: '秘法飞弹', description: '发射追踪秘法弹，对目标造成奥术伤害。', element: 'arcane', targetMode: 'single-enemy', coefficient: 2.3, cooldown: 1.8, resourceCost: 12, effectId: 'arcane/arcane-missiles' }),
-      skill({ id: 'frost-nova', name: '冰霜新星', description: '冻结身边敌人并造成冰霜伤害。', element: 'ice', targetMode: 'area-enemy', coefficient: 1.55, cooldown: 6.5, resourceCost: 24, radius: 110, effectId: 'ice/frost-nova', setProc: '2件：冰火雷技能互相减少冷却。' }),
+      skill({ id: 'frost-nova', name: '冰霜新星', description: '冻结身边敌人并造成冰霜伤害，附加冰霜重伤。', element: 'ice', targetMode: 'area-enemy', coefficient: 1.55, cooldown: 6.5, resourceCost: 24, radius: 110, effectId: 'ice/frost-nova', setProc: '2件：冰火雷技能互相减少冷却。' }),
       skill({ id: 'chain-lightning', name: '连锁闪电', description: '电弧在敌群间跳跃三次。', element: 'lightning', targetMode: 'area-enemy', coefficient: 1.9, cooldown: 5.5, resourceCost: 22, radius: 180, effectId: 'lightning/chain-lightning', setProc: '4件：释放技能获得元素护盾。' }),
       skill({ id: 'meteor-rain', name: '全符文陨石雨', description: '引导陨石雨轰击整个战场。', element: 'fire', targetMode: 'all-enemies', coefficient: 6.2, cooldown: 0, resourceCost: 100, effectId: 'fire/meteor', isUltimate: true, setProc: '6件：引导秘法洪流时自动坠落陨石雨。' }),
     ],
@@ -56,7 +56,7 @@ export const HEROES: HeroConfig[] = [
     skills: [
       skill({ id: 'volley', name: '机关连射', description: '快速射出三支穿透箭矢。', element: 'physical', targetMode: 'single-enemy', coefficient: 2.15, cooldown: 1.6, resourceCost: 8, effectId: 'moves/arrow-shot' }),
       skill({ id: 'shadow-turret', name: '暗影箭塔', description: '召唤箭塔协同攻击当前目标。', element: 'shadow', targetMode: 'single-enemy', coefficient: 1.65, cooldown: 6.5, resourceCost: 18, effectId: 'shadow/shadow-tendrils', setProc: '4件：箭塔同步释放多重箭。' }),
-      skill({ id: 'rolling-shot', name: '翻滚射击', description: '翻滚并射出一枚高暴击暗影箭。', element: 'shadow', targetMode: 'single-enemy', coefficient: 2.8, cooldown: 5.8, resourceCost: 16, effectId: 'moves/dash-strike', setProc: '2件：翻滚零冷却并提高暴击。' }),
+      skill({ id: 'rolling-shot', name: '翻滚射击', description: '翻滚并射出一枚高暴击暗影箭，附加剧毒重伤。', element: 'shadow', targetMode: 'single-enemy', coefficient: 2.8, cooldown: 5.8, resourceCost: 16, effectId: 'moves/dash-strike', setProc: '2件：翻滚零冷却并提高暴击。' }),
       skill({ id: 'phantom-storm', name: '千矢幻影风暴', description: '召唤暗影分身，箭雨锁定所有敌人。', element: 'shadow', targetMode: 'all-enemies', coefficient: 5.8, cooldown: 0, resourceCost: 100, effectId: 'projectiles/homing-missile', isUltimate: true, setProc: '6件：多重箭分裂为追踪弹幕风暴。' }),
     ],
   },
@@ -92,7 +92,7 @@ export const HEROES: HeroConfig[] = [
     growth: { strength: 1.1, dexterity: 1.6, intelligence: 4.8, vitality: 3.0 },
     setId: 'rookie-ascension',
     skills: [
-      skill({ id: 'mimic-bolt', name: '萌新秘弹', description: '模仿当前队伍最高伤害英雄的元素攻击。', element: 'nature', targetMode: 'single-enemy', coefficient: 2.1, cooldown: 2, resourceCost: 10, effectId: 'shadow/void-orb' }),
+      skill({ id: 'mimic-bolt', name: '萌新秘弹', description: '模仿当前队伍最高伤害英雄的元素攻击。', element: 'nature', targetMode: 'single-enemy', coefficient: 2.1, cooldown: 2, resourceCost: 10, effectId: 'arcane/arcane-missiles' }),
       skill({ id: 'summon-slime', name: '召唤小史莱姆', description: '召唤一只像素史莱姆协同战斗。', element: 'nature', targetMode: 'single-enemy', coefficient: 1.5, cooldown: 6.8, resourceCost: 22, effectId: 'spawn/summon-rise', setProc: '2件：召唤物继承本体100%双暴。' }),
       skill({ id: 'growth-mark', name: '成长印记', description: '为敌人施加成长印记，击杀时提升全队伤害。', element: 'nature', targetMode: 'area-enemy', coefficient: 1.25, cooldown: 5.5, resourceCost: 18, radius: 100, effectId: 'nature/spore-burst', setProc: '4件：击杀叠加成长印记，最多50层。' }),
       skill({ id: 'big-brother-mirrors', name: '四位大哥·镜像降临', description: '召唤其余四位英雄的迷你镜像同步释放大招。', element: 'nature', targetMode: 'all-enemies', coefficient: 5.5, cooldown: 0, resourceCost: 100, effectId: 'explosions/implosion', isUltimate: true, setProc: '6件：大招召唤其余四位大哥镜像。' }),

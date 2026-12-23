@@ -1,0 +1,8 @@
+import type { ReactElement } from 'react';
+import { PET_BY_ID, PETS, calculatePetAura } from '@/data/pets';
+import { useGameStore } from '@/store/gameStore';
+
+export function PetPanel(): ReactElement {
+  const state = useGameStore(); const aura = calculatePetAura(state.activePetIds);
+  return <div className="space-y-3"><div className="rounded border border-amber-300/30 bg-amber-950/20 p-3"><div className="text-lg font-black text-amber-200">变异宝宝</div><div className="mt-1 text-[11px] text-zinc-400">击败金色 [变异宝宝] 自动捕获；最多装备 2 只，光环作用于全队。</div><div className="mt-2 text-[10px] text-emerald-200">当前光环：寻魔 +{aura.magicFind}% · 金币 +{aura.goldFind}% · 连击 +{Math.round(aura.comboChance * 100)}% · 攻击次数触发 +{Math.round(aura.extraHitChance * 100)}% · 重伤 +{Math.round(aura.healReduction * 100)}%</div></div><div className="space-y-1">{state.ownedPetIds.map((id) => { const pet = PET_BY_ID[id]; if (!pet) return null; const active = state.activePetIds.includes(id); return <button key={id} onClick={() => state.toggleActivePet(id)} className={'flex w-full items-center justify-between rounded border px-3 py-2 text-left ' + (active ? 'border-amber-300/70 bg-amber-300/10' : 'border-zinc-800 bg-zinc-900/50')}><span><span className="text-xs font-bold text-amber-100">✨ {pet.name}</span><span className="ml-2 text-[10px] text-zinc-500">{pet.description}</span></span><span className="text-[10px] text-amber-200">{active ? '已装备' : '装备'}</span></button>; })}</div>{state.ownedPetIds.length === 0 && <div className="rounded border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-600">还没有变异宝宝，去战场寻找金色怪物吧。</div>}<div className="text-[10px] text-zinc-600">图鉴共 {PETS.length} 种 · 已捕获 {state.ownedPetIds.length} 种</div></div>;
+}

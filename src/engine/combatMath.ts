@@ -4,6 +4,17 @@ import type { CombatStats, ElementType, EquipmentItem, HeroId, MonsterDef, Skill
 
 export interface DamageResult { amount: number; rawAmount: number; critical: boolean; element: ElementType; reduction: number; }
 export interface HealResult { amount: number; overflow: number; }
+export interface AttackSequence { hits: number; comboTriggered: boolean; }
+
+export const calculateAttackSequence = (stats: Pick<CombatStats, 'extraHits' | 'comboChance'> & Partial<Pick<CombatStats, 'extraHitChance'>>, random = Math.random): AttackSequence => {
+  const comboTriggered = random() < Math.min(1, Math.max(0, stats.comboChance));
+  const petExtraHit = random() < Math.min(1, Math.max(0, stats.extraHitChance ?? 0));
+  return { hits: Math.max(1, 1 + Math.max(0, Math.floor(stats.extraHits)) + (comboTriggered || petExtraHit ? 1 : 0)), comboTriggered: comboTriggered || petExtraHit };
+};
+
+export const applyGrievousWounds = (healing: number, healReduction = 0): number => Math.max(0, Math.round(healing * (1 - Math.min(0.9, Math.max(0, healReduction)))));
+export const calculateBossRegen = (maxHp: number, regenPerSecond: number, elapsedSeconds: number, healReduction = 0): number => applyGrievousWounds(maxHp * regenPerSecond * elapsedSeconds, healReduction);
+export const calculateTriumphHeal = (maxHp: number, triumphHeal: number): number => Math.max(0, Math.round(maxHp * Math.min(1, Math.max(0, triumphHeal))));
 
 export const calculateDamageReduction = (armor: number, allResist: number, element: ElementType): number => Math.min(0.85, Math.max(0, (element === 'physical' ? armor : allResist) / ((element === 'physical' ? armor : allResist) + 320)));
 export const rollCritical = (critChance: number, random = Math.random): boolean => random() < Math.min(1, Math.max(0, critChance));
