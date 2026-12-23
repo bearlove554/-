@@ -33,10 +33,12 @@ export const MONSTERS: MonsterDef[] = [
 export const MONSTER_BY_ID: Record<string, MonsterDef> = Object.fromEntries(MONSTERS.map((entry) => [entry.id, entry]));
 
 export const scaleMonster = (base: MonsterDef, level: number, riftFloor = 0): MonsterDef => {
-  const levelFactor = Math.max(1, 1 + (level - base.level) * 0.16);
-  const riftFactor = riftFloor > 0 ? 1 + riftFloor * 0.075 : 1;
+  const levelFactor = Math.pow(1.12, Math.max(0, level - 1));
+  const riftFactor = riftFloor > 0 ? Math.pow(1.075, riftFloor) : 1;
+  const tierFactor = base.isBoss ? 14 : base.kind === 'elite' || base.kind === 'champion' ? 7 : 4;
   const factor = levelFactor * riftFactor;
-  return { ...base, level, maxHp: Math.round(base.maxHp * factor), attack: Math.round(base.attack * factor), armor: Math.round(base.armor * (1 + (factor - 1) * 0.65)), allResist: Math.round(base.allResist * (1 + (factor - 1) * 0.55)), attackSpeed: Math.min(2.2, base.attackSpeed * (1 + Math.min(0.45, riftFloor * 0.006))) };
+  const damageFactor = base.isBoss ? 2.7 : base.kind === 'elite' || base.kind === 'champion' ? 2.2 : 1.7;
+  return { ...base, level, maxHp: Math.round(base.maxHp * tierFactor * factor), attack: Math.round(base.attack * damageFactor * factor), armor: Math.round(base.armor * (1 + (factor - 1) * 0.65)), allResist: Math.round(base.allResist * (1 + (factor - 1) * 0.55)), attackSpeed: Math.min(2.2, base.attackSpeed * (1 + Math.min(0.45, riftFloor * 0.006))) };
 };
 
 export const getElementTint = (element: ElementType): number => ({ physical: 0xf4e8cf, fire: 0xff7a32, ice: 0x7dd3fc, lightning: 0xfef08a, holy: 0xfff7b2, arcane: 0xc084fc, shadow: 0x9b8afb, nature: 0x86efac }[element]);

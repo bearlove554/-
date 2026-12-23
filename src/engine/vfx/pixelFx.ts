@@ -8,7 +8,22 @@ export class PixelFxRenderer {
   private readonly scene: Phaser.Scene; private readonly active = new Map<string, ActivePixelFx>(); private sequence = 0;
   public constructor(scene: Phaser.Scene) { this.scene = scene; }
   public spawn(effectId: string, x: number, y: number, options: Record<string, unknown> = {}): string | undefined {
-    const module = effects[effectId]; if (!module) return undefined; const size = module.meta?.size ?? [64, 64]; const origin = module.meta?.origin ?? [Math.floor(size[0] / 2), Math.floor(size[1] / 2)]; const key = 'pixelfx-' + this.sequence++; const canvas = document.createElement('canvas'); canvas.width = size[0]; canvas.height = size[1]; const context = canvas.getContext('2d'); if (!context) return undefined; const frame = createFrame(size[0], size[1], origin[0], origin[1]); const output = new Uint8ClampedArray(size[0] * size[1] * 4); const texture = this.scene.textures.addCanvas(key, canvas); if (!texture) return undefined; const image = this.scene.add.image(x, y, texture).setOrigin(origin[0] / size[0], origin[1] / size[1]).setScale(typeof options.scale === 'number' ? options.scale : 1).setDepth(900); if (typeof options.tint === 'number') image.setTint(options.tint); const instance = createFx(module, { ...options, x: 0, y: 0 }); this.active.set(key, { key, instance, frame, canvas, context, output, texture, image }); this.render(this.active.get(key) as ActivePixelFx); return key;
+    const module = effects[effectId] ?? effects['impacts/hit-spark'];
+    if (!effects[effectId]) console.warn(`[PixelFX] Unknown effect "${effectId}", using impacts/hit-spark fallback.`);
+    if (!module) return undefined;
+    const size = module.meta?.size ?? [64, 64];
+    const origin = module.meta?.origin ?? [Math.floor(size[0] / 2), Math.floor(size[1] / 2)];
+    const key = 'pixelfx-' + this.sequence++;
+    const canvas = document.createElement('canvas'); canvas.width = size[0]; canvas.height = size[1];
+    const context = canvas.getContext('2d'); if (!context) return undefined;
+    const frame = createFrame(size[0], size[1], -origin[0], -origin[1]);
+    const output = new Uint8ClampedArray(size[0] * size[1] * 4);
+    const texture = this.scene.textures.addCanvas(key, canvas); if (!texture) return undefined;
+    const image = this.scene.add.image(x, y, texture).setOrigin(0.5).setScale(typeof options.scale === 'number' ? options.scale : 2.6).setDepth(900);
+    if (typeof options.tint === 'number') image.setTint(options.tint);
+    const instance = createFx(module, { ...options, x: 0, y: 0 });
+    this.active.set(key, { key, instance, frame, canvas, context, output, texture, image });
+    this.render(this.active.get(key) as ActivePixelFx); return key;
   }
   public update(deltaSeconds: number): void { for (const effect of this.active.values()) { effect.instance.update(deltaSeconds); this.render(effect); if (effect.instance.done()) this.remove(effect.key); } }
   public clear(): void { [...this.active.keys()].forEach((key) => this.remove(key)); }

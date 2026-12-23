@@ -215,6 +215,12 @@ export interface CombatLogEntry {
   amount?: number;
 }
 
+export interface LootToast {
+  id: string;
+  item: EquipmentItem;
+  at: number;
+}
+
 export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets' | 'codex';
 export type GameSpeed = 1 | 2;
 

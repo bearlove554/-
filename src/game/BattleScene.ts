@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { HEROES, HERO_BY_ID } from '@/data/heroes';
-import { createGreaterRift, getStageById } from '@/data/stages';
+import { ADVENTURE_STAGES, createGreaterRift, getStageById } from '@/data/stages';
 import { ELITE_AFFIXES, MONSTER_BY_ID, MONSTERS, getElementTint, scaleMonster } from '@/data/monsters';
 import { calculateBasicDamage, calculateHealing, calculateIncomingDamage, calculateHolyOverflowSmite, calculateTransformedSkillDamage } from '@/engine/combatMath';
-import { rollLootDrop } from '@/engine/loot';
+import { rollEquipmentItem } from '@/engine/loot';
 import { getEffectiveSetPieceCount } from '@/engine/stats';
 import { playSound } from '@/engine/audio';
 import { saveToStorage } from '@/engine/save';
@@ -14,7 +14,7 @@ import { useGameStore } from '@/store/gameStore';
 import type { HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
-interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; alive: boolean; }
+interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; specialTimer: number; affixTimer: number; affixIndex: number; shieldUntil: number; alive: boolean; }
 
 const WORLD_WIDTH = 1120;
 const WORLD_HEIGHT = 560;
@@ -24,6 +24,9 @@ const elementColors: Record<string, string> = { physical: '#f7e7ce', fire: '#ff8
 export class BattleScene extends Phaser.Scene {
   private heroes: HeroActor[] = [];
   private monsters: MonsterActor[] = [];
+  private slimes: Phaser.GameObjects.Image[] = [];
+  private growthStacks = 0;
+  private growthBadge?: Phaser.GameObjects.Text;
   private vfx!: PixelFxRenderer;
   private waveIndex = 0;
   private waveTransitioning = false;
@@ -45,6 +48,8 @@ export class BattleScene extends Phaser.Scene {
     this.vfx = new PixelFxRenderer(this);
     this.drawArena();
     this.createHeroes();
+    const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
+    if (rookie) this.growthBadge = this.add.text(rookie.x, rookie.y - 72, '成长×0', { color: '#86efac', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '14px', fontStyle: 'bold', stroke: '#10251a', strokeThickness: 4, backgroundColor: '#0b1c13dd', padding: { x: 6, y: 3 } }).setOrigin(0.5).setDepth(45);
     this.bindUltimateKeys();
     useGameStore.getState().registerEngine({ onUltimate: (heroId) => this.castUltimate(heroId), onStageChange: () => this.restartBattle() });
     this.restartBattle();
@@ -89,10 +94,13 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private restartBattle(): void {
+    this.slimes.forEach((slime) => slime.destroy()); this.slimes = [];
     this.monsters.forEach((monster) => { monster.sprite.destroy(); monster.label.destroy(); monster.bars.destroy(); });
     this.monsters = [];
     this.waveIndex = 0;
     this.waveTransitioning = false;
+    this.growthStacks = 0;
+    this.growthBadge?.setText('成长×0');
     if (useGameStore.getState().inRift) this.riftElapsed = 0;
     const theme = this.currentStage().theme; this.children.list.filter((entry): entry is Phaser.GameObjects.Image => entry instanceof Phaser.GameObjects.Image && entry.depth === -90).forEach((tile) => tile.setTexture('custom-floor-' + (theme === 'rift' ? 'abyss' : theme)));
     this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; actor.attackTimer = 0.2; actor.skillTimer = 1; actor.skillIndex = 0; actor.reviveTimer = 0; actor.sprite.setAlpha(1); useGameStore.getState().updateHero(actor.heroId, { hp: runtime.maxHp, mp: runtime.maxMp, alive: true }); });
@@ -123,7 +131,7 @@ export class BattleScene extends Phaser.Scene {
       const affixText = def.eliteAffixes?.map((affix) => ELITE_AFFIXES[affix].name).join('·');
       const label = this.add.text(x, y - 40, def.name + (affixText ? '  ◆' + affixText : ''), { color: labelColor, fontSize: def.isBoss ? '15px' : '11px', fontFamily: 'Microsoft YaHei, sans-serif', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(31);
       const bars = this.add.graphics().setDepth(31);
-      this.monsters.push({ def: { ...def, id: def.id + '-' + this.waveIndex + '-' + index }, sprite, label, bars, x, y, hp: def.maxHp, attackTimer: 0.8 + index * 0.2, alive: true });
+      this.monsters.push({ def: { ...def, id: def.id + '-' + this.waveIndex + '-' + index }, sprite, label, bars, x, y, hp: def.maxHp, attackTimer: 0.8 + index * 0.2, specialTimer: 6.5 + index * 0.45, affixTimer: 3.5 + index * 0.25, affixIndex: 0, shieldUntil: 0, alive: true });
       this.drawMonsterBar(this.monsters[this.monsters.length - 1]);
     }
     this.addCombatLog('stage', '第 ' + (this.waveIndex + 1) + ' 波敌人出现。');
@@ -142,6 +150,7 @@ export class BattleScene extends Phaser.Scene {
         actor.sprite.setPosition(actor.x, actor.y); actor.label.setPosition(actor.x, actor.y + 34);
       }
       actor.attackTimer -= dt; actor.skillTimer -= dt;
+      if (actor.heroId === 'wangmengxin') this.growthBadge?.setPosition(actor.x, actor.y - 72);
       if (actor.attackTimer <= 0 && target) { actor.attackTimer = 1 / Math.max(0.25, runtime.stats.attackSpeed); this.executeHeroAttack(actor, target); }
       if (state.autoUlt && runtime.ultimateEnergy >= 100) useGameStore.getState().castUltimate(actor.heroId);
     });
@@ -154,8 +163,8 @@ export class BattleScene extends Phaser.Scene {
     const config = HERO_BY_ID[actor.heroId];
     const useSkill = actor.skillTimer <= 0;
     const skill = useSkill ? config.skills[actor.skillIndex % 3] : undefined;
-    if (useSkill && skill) { playSound('magic'); actor.skillIndex += 1; actor.skillTimer = skill.cooldown * (1 - runtime.stats.cooldownReduction); this.executeSkill(actor.heroId, skill, target); }
-    else { const result = calculateBasicDamage(runtime.stats, target.def, config.element); this.applyMonsterDamage(target, result.amount, result.critical, config.element); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); playSound(result.critical ? 'crit' : 'melee'); }
+    if (useSkill && skill) { playSound('magic'); actor.skillIndex += 1; actor.skillTimer = skill.cooldown * (1 - runtime.stats.cooldownReduction); this.showSkillCallout(actor.heroId, skill, false); this.executeSkill(actor.heroId, skill, target); }
+    else { const result = calculateBasicDamage(runtime.stats, target.def, config.element); this.applyMonsterDamage(target, Math.round(result.amount * this.growthMultiplier(actor.heroId)), result.critical, config.element); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); playSound(result.critical ? 'crit' : 'melee'); }
     useGameStore.getState().updateHero(actor.heroId, { ultimateEnergy: Math.min(100, runtime.ultimateEnergy + (useSkill ? 10 : 6)), mp: Math.max(0, runtime.mp - (skill?.resourceCost ?? 0)) });
   }
 
@@ -169,37 +178,178 @@ export class BattleScene extends Phaser.Scene {
         const current = useGameStore.getState().party[recipient.heroId];
         const healing = calculateHealing(runtime.stats, current.hp, current.maxHp, skill.healingMultiplier ?? 1);
         useGameStore.getState().updateHero(recipient.heroId, { hp: Math.min(current.maxHp, current.hp + healing.amount) });
+        const healer = this.heroes.find((entry) => entry.heroId === heroId);
+        if (healer && healing.amount > 0) this.spawnHealBeam(healer.x, healer.y, recipient.x, recipient.y);
+        if ((skill.shieldMultiplier ?? 0) > 0) this.spawnShieldArc(recipient.x, recipient.y, getElementTint(skill.element));
         if (healing.amount > 0) this.spawnDamageNumber(recipient.x, recipient.y - 42, '+' + healing.amount, '#75e39c');
         if (heroId === 'xiaoshuo' && pieces >= 6 && healing.overflow > 0) {
           const victim = this.closestMonster(recipient.x, recipient.y);
-          if (victim) { const smite = calculateHolyOverflowSmite(runtime.stats, healing.overflow, victim.def); this.applyMonsterDamage(victim, smite.amount, smite.critical, 'holy'); this.spawnEffect('holy/holy-smite', victim.x, victim.y, 0xfff3aa, 1.1); }
+          if (victim) { const smite = calculateHolyOverflowSmite(runtime.stats, healing.overflow, victim.def); this.applyMonsterDamage(victim, smite.amount, smite.critical, 'holy'); this.spawnEffect('holy/smite', victim.x, victim.y, 0xfff3aa, 2.6); }
         }
       });
       this.spawnEffect(skill.effectId, this.heroes.find((entry) => entry.heroId === heroId)?.x ?? 300, 360, getElementTint(skill.element));
       return;
     }
     const targets = skill.targetMode === 'all-enemies' ? this.monsters.filter((entry) => entry.alive) : skill.targetMode === 'area-enemy' ? this.monsters.filter((entry) => entry.alive && Math.hypot(entry.x - target.x, entry.y - target.y) <= (skill.radius ?? 90)) : [target];
-    targets.forEach((entry) => { const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill); this.applyMonsterDamage(entry, result.amount, result.critical, skill.element); });
+    targets.forEach((entry) => { this.spawnProjectile(this.heroes.find((actor) => actor.heroId === heroId), entry.x, entry.y, heroId); const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill); this.applyMonsterDamage(entry, Math.round(result.amount * this.growthMultiplier(heroId)), result.critical, skill.element); });
     this.spawnEffect(skill.effectId, target.x, target.y, getElementTint(skill.element));
-    if (heroId === 'yanxiong' && pieces >= 6) { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', target.x + wave * 38 - 38, target.y, 0xd99a58, 0.9); this.spawnEffect('summon/summon-rise', target.x, target.y - 36, 0xd99a58, 0.8); }
+    if (heroId === 'yanxiong') this.spawnShockwave(target.x, target.y, 0xd8a453);
+    if (heroId === 'laosi' && skill.id === 'shadow-turret') this.spawnTurret(heroId, target.x - 40, target.y - 20);
+    if (heroId === 'wangmengxin' && skill.id === 'summon-slime') this.spawnSlime(heroId);
+    if (heroId === 'yanxiong' && pieces >= 6) { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', target.x + wave * 38 - 38, target.y, 0xd99a58, 2.6); this.spawnEffect('spawn/summon-rise', target.x, target.y - 36, 0xd99a58, 2.6); }
     if (heroId === 'laopeng' && pieces >= 6) for (let meteor = 0; meteor < 5; meteor += 1) this.spawnEffect('fire/meteor', 720 + Math.random() * 300, 160 + Math.random() * 260, 0xff8a32, 0.7);
     if (heroId === 'laosi' && pieces >= 6) { this.spawnEffect('shadow/shadow-tendrils', target.x - 30, target.y, 0x9b8afb, 0.8); this.spawnEffect('projectiles/homing-missile', target.x + 20, target.y - 20, 0x64c6b2, 0.8); }
-    if (heroId === 'xiaoshuo' && pieces >= 6) this.spawnEffect('holy/holy-smite', target.x, target.y, 0xfff3aa, 1.1);
+    if (heroId === 'xiaoshuo' && pieces >= 6) this.spawnEffect('holy/smite', target.x, target.y, 0xfff3aa, 2.6);
   }
 
   private castUltimate(heroId: HeroId): void {
     const config = HERO_BY_ID[heroId]; const skill = config.skills[3]; const runtime = useGameStore.getState().party[heroId];
     const target = this.closestMonster(500, 350); if (!target && skill.targetMode !== 'all-allies') return;
     if (skill.targetMode === 'all-allies') this.heroes.forEach((actor) => { const current = useGameStore.getState().party[actor.heroId]; useGameStore.getState().updateHero(actor.heroId, { hp: current.maxHp, alive: true }); });
-    else this.monsters.filter((entry) => entry.alive).forEach((entry) => { const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((item): item is NonNullable<typeof item> => Boolean(item)); const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill, () => 0.01); this.applyMonsterDamage(entry, result.amount, true, skill.element); });
+    else this.monsters.filter((entry) => entry.alive).forEach((entry) => { const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((item): item is NonNullable<typeof item> => Boolean(item)); const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill, () => 0.01); this.applyMonsterDamage(entry, Math.round(result.amount * this.growthMultiplier(heroId)), true, skill.element); });
     this.spawnEffect(skill.effectId, target?.x ?? 460, target?.y ?? 330, getElementTint(skill.element), 1.2);
     this.cameras.main.shake(260, 0.012); this.addCombatLog('damage', config.name + ' 释放「' + skill.name + '」，战场被像素特效撕裂！');
-    if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 1.1); this.spawnEffect('summon/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 1.15); }
-    if (heroId === 'laopeng') for (let meteor = 0; meteor < 8; meteor += 1) this.spawnEffect('fire/meteor', 700 + Math.random() * 340, 140 + Math.random() * 300, 0xff8a32, 0.85);
-    if (heroId === 'laosi') { const turret = this.add.image((target?.x ?? 780) - 42, (target?.y ?? 330) - 22, 'custom-summon-turret').setScale(2).setDepth(29); this.tweens.add({ targets: turret, y: turret.y - 10, alpha: 0, duration: 1800, onComplete: () => turret.destroy() }); this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 1.2); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 0.7); }
-    if (heroId === 'xiaoshuo') for (const monster of this.monsters.filter((entry) => entry.alive)) this.spawnEffect('holy/holy-smite', monster.x, monster.y, 0xfff3aa, 0.9);
-    if (heroId === 'wangmengxin') { const slime = this.add.image(650, 220, 'custom-summon-slime').setScale(2.3).setDepth(29); this.tweens.add({ targets: slime, y: slime.y - 18, alpha: 0, duration: 2200, onComplete: () => slime.destroy() }); }
+    if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 3.4); this.spawnEffect('spawn/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 3.4); }
+    this.showSkillCallout(heroId, skill, true);
+    if (heroId === 'laopeng') for (let meteor = 0; meteor < 8; meteor += 1) this.spawnEffect('fire/meteor', 700 + Math.random() * 340, 140 + Math.random() * 300, 0xff8a32, 3.4);
+    if (heroId === 'laosi') { this.spawnTurret(heroId, (target?.x ?? 780) - 42, (target?.y ?? 330) - 22); this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 3.4); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 2.6); }
+    if (heroId === 'xiaoshuo') for (const monster of this.monsters.filter((entry) => entry.alive)) this.spawnEffect('holy/smite', monster.x, monster.y, 0xfff3aa, 3.4);
+    if (heroId === 'wangmengxin') for (let index = 0; index < 3; index += 1) this.spawnSlime(heroId, index * 32);
     if (heroId === 'wangmengxin') for (const other of HEROES.filter((entry) => entry.id !== heroId)) { this.spawnEffect(other.skills[3].effectId, 400 + Math.random() * 300, 260 + Math.random() * 120, getElementTint(other.element), 0.65); this.addCombatLog('system', '萌新镜像同步释放：' + other.skills[3].name); }
+  }
+
+  private showSkillCallout(heroId: HeroId, skill: SkillDef, ultimate: boolean): void {
+    const actor = this.heroes.find((entry) => entry.heroId === heroId);
+    if (!actor) return;
+    const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const transformed = skill.id === HERO_BY_ID[heroId].skills[1].id && getEffectiveSetPieceCount(equipment, HERO_BY_ID[heroId].setId) >= 6 ? SET_BY_ID[HERO_BY_ID[heroId].setId].bonuses[2]?.skillTransform : undefined;
+    const name = transformed && skill.id !== HERO_BY_ID[heroId].skills[3].id ? transformed : skill.name;
+    const color = transformed ? '#8dffb4' : elementColors[skill.element] ?? '#ffe9b0';
+    const text = this.add.text(actor.x, actor.y - 67, ultimate ? `★ 终极 · ${name} ★` : `【${name}】`, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: ultimate ? '21px' : '17px', fontStyle: 'bold', stroke: '#100c16', strokeThickness: ultimate ? 7 : 5, shadow: { color: '#000000', blur: 10, fill: true }, padding: { x: 10, y: 5 }, backgroundColor: '#17111ddd' }).setOrigin(0.5).setDepth(120).setScale(0.65);
+    this.tweens.add({ targets: text, scale: 1.15, duration: 120, ease: 'Back.easeOut', onComplete: () => this.tweens.add({ targets: text, scale: 1, duration: 110, ease: 'Cubic.easeOut', hold: 60, onComplete: () => this.tweens.add({ targets: text, y: text.y - 42, alpha: 0, duration: ultimate ? 1600 : 1150, ease: 'Cubic.easeOut', onComplete: () => text.destroy() }) }) });
+    if (ultimate) this.cameras.main.flash(140, 255, 235, 175, true);
+  }
+
+  private spawnProjectile(origin: Pick<HeroActor, 'x' | 'y'> | undefined, targetX: number, targetY: number, heroId: HeroId): void {
+    if (!origin) return;
+    const tint = getElementTint(HERO_BY_ID[heroId].element);
+    const projectile = this.add.graphics().setDepth(55).setBlendMode(Phaser.BlendModes.ADD);
+    projectile.fillStyle(tint, 0.28).fillCircle(origin.x, origin.y - 8, heroId === 'laosi' ? 9 : 12).fillStyle(0xffffff, 0.95).fillCircle(origin.x, origin.y - 8, 4);
+    this.tweens.add({ targets: projectile, x: targetX - origin.x, y: targetY - origin.y + 8, alpha: 0.2, duration: heroId === 'laosi' ? 170 : 300, ease: 'Cubic.easeIn', onComplete: () => projectile.destroy() });
+  }
+
+  private spawnTurret(heroId: HeroId, x: number, y: number): void {
+    const turret = this.add.image(x, y, 'custom-summon-turret').setScale(2).setDepth(29);
+    const event = this.time.addEvent({ delay: 1200, repeat: 5, callback: () => {
+      const target = this.closestMonster(turret.x, turret.y);
+      if (!target) return;
+      this.spawnProjectile(turret, target.x, target.y, heroId);
+      const runtime = useGameStore.getState().party[heroId];
+      const result = calculateBasicDamage(runtime.stats, target.def, 'shadow');
+      this.applyMonsterDamage(target, Math.round(result.amount * 0.55), result.critical, 'shadow');
+    } });
+    this.time.delayedCall(8400, () => { event.remove(false); if (turret.active) { this.tweens.add({ targets: turret, alpha: 0, duration: 300, onComplete: () => turret.destroy() }); } });
+  }
+
+  private spawnSlime(heroId: HeroId, offset = 0): void {
+    this.slimes = this.slimes.filter((slime) => slime.active);
+    if (this.slimes.length >= 3) this.slimes.shift()?.destroy();
+    const owner = this.heroes.find((actor) => actor.heroId === heroId);
+    const slime = this.add.image((owner?.x ?? 600) + offset, (owner?.y ?? 350) - 24, 'custom-summon-slime').setScale(2.1).setDepth(29);
+    this.slimes.push(slime);
+    this.tweens.add({ targets: slime, y: slime.y - 18, duration: 360, yoyo: true, repeat: 14, ease: 'Sine.easeInOut' });
+    const attack = this.time.addEvent({ delay: 1200, repeat: 6, callback: () => {
+      const target = this.closestMonster(slime.x, slime.y);
+      if (!target) return;
+      const runtime = useGameStore.getState().party[heroId];
+      const result = calculateBasicDamage(runtime.stats, target.def, 'nature');
+      this.spawnProjectile(slime, target.x, target.y, heroId);
+      this.applyMonsterDamage(target, Math.round(result.amount * 0.45), result.critical, 'nature');
+    } });
+    this.time.delayedCall(8600, () => { attack.remove(false); slime.destroy(); this.slimes = this.slimes.filter((entry) => entry !== slime); });
+  }
+
+  private spawnHealBeam(fromX: number, fromY: number, toX: number, toY: number): void {
+    const beam = this.add.graphics().setDepth(54).setBlendMode(Phaser.BlendModes.ADD);
+    beam.lineStyle(8, 0xffd46a, 0.22).lineBetween(fromX, fromY, toX, toY).lineStyle(2, 0xfff2a6, 0.95).lineBetween(fromX, fromY, toX, toY);
+    this.tweens.add({ targets: beam, alpha: 0, duration: 560, onComplete: () => beam.destroy() });
+  }
+
+  private spawnShockwave(x: number, y: number, tint: number): void {
+    const ring = this.add.graphics().setDepth(18).setBlendMode(Phaser.BlendModes.ADD);
+    ring.lineStyle(5, tint, 0.9).strokeCircle(x, y, 24);
+    this.tweens.add({ targets: ring, scale: 4.5, alpha: 0, duration: 520, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+  }
+
+  private growthMultiplier(heroId: HeroId): number { return heroId === 'wangmengxin' ? 1 + this.growthStacks * 0.03 : 1; }
+
+  private spawnShieldArc(x: number, y: number, tint: number): void {
+    const arc = this.add.graphics().setDepth(53).setBlendMode(Phaser.BlendModes.ADD);
+    arc.lineStyle(4, tint, 0.9).strokeCircle(x, y, 33);
+    this.tweens.add({ targets: arc, alpha: 0, scale: 1.3, duration: 680, onComplete: () => arc.destroy() });
+  }
+
+  private bossSlam(monster: MonsterActor): void {
+    const warning = this.add.graphics().setDepth(16);
+    warning.fillStyle(0xf43f5e, 0.13).fillCircle(monster.x, monster.y, 118).lineStyle(4, 0xfb7185, 0.9).strokeCircle(monster.x, monster.y, 118);
+    const marker = this.add.text(monster.x, monster.y + 126, '首领重击 · 快躲开！', { color: '#fecdd3', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '14px', fontStyle: 'bold', stroke: '#4c0519', strokeThickness: 4 }).setOrigin(0.5).setDepth(40);
+    this.tweens.add({ targets: warning, alpha: 0.25, duration: 260, yoyo: true, repeat: 3 });
+    this.time.delayedCall(1650, () => {
+      if (!monster.alive) { warning.destroy(); marker.destroy(); return; }
+      this.spawnEffect('impacts/ground-slam', monster.x, monster.y, 0xff6578, 3.4);
+      this.cameras.main.shake(220, 0.008);
+      this.heroes.forEach((hero) => {
+        const runtime = useGameStore.getState().party[hero.heroId];
+        if (!runtime.alive || Math.hypot(hero.x - monster.x, hero.y - monster.y) > 118) return;
+        const damage = calculateIncomingDamage(monster.def.attack * 1.4, runtime.stats, monster.def.element);
+        const hp = Math.max(0, runtime.hp - damage);
+        useGameStore.getState().updateHero(hero.heroId, { hp, alive: hp > 0 });
+        this.spawnDamageNumber(hero.x, hero.y - 40, '-' + damage, '#fb7185');
+      });
+      warning.destroy(); marker.destroy();
+    });
+  }
+
+  private triggerEliteAffix(monster: MonsterActor): void {
+    const affixes = monster.def.eliteAffixes ?? [];
+    const affix = affixes[monster.affixIndex % affixes.length];
+    monster.affixIndex += 1;
+    if (affix === 'shielding') {
+      monster.shieldUntil = this.time.now + 2500;
+      this.spawnShieldArc(monster.x, monster.y, 0x67e8f9);
+      monster.sprite.setTint(0x67e8f9);
+      this.time.delayedCall(2500, () => { if (monster.alive) monster.sprite.setTint(monster.def.isBoss ? 0xffd48a : getElementTint(monster.def.element)); });
+    } else if (affix === 'frozen') {
+      this.spawnEffect('ice/frost-nova', monster.x, monster.y, 0x67e8f9, 3.4);
+      this.heroes.forEach((hero) => { if (Math.hypot(hero.x - monster.x, hero.y - monster.y) < 190) hero.attackTimer += 0.45; });
+    } else if (affix === 'arcane') {
+      const victim = this.lowestHealthHero();
+      this.spawnEffect('arcane/arcane-orb', victim.x, victim.y, 0xc084fc, 3.4);
+      const runtime = useGameStore.getState().party[victim.heroId];
+      const damage = calculateIncomingDamage(monster.def.attack * 0.8, runtime.stats, 'arcane');
+      const hp = Math.max(0, runtime.hp - damage);
+      useGameStore.getState().updateHero(victim.heroId, { hp, alive: hp > 0 });
+      this.spawnDamageNumber(victim.x, victim.y - 40, '-' + damage, '#d8b4fe');
+    } else if (affix === 'molten') {
+      const victim = this.lowestHealthHero();
+      const poolX = victim.x;
+      const poolY = victim.y;
+      const pool = this.add.graphics().setDepth(17).setBlendMode(Phaser.BlendModes.ADD);
+      pool.fillStyle(0xf97316, 0.28).fillCircle(poolX, poolY, 42).lineStyle(3, 0xfb923c, 0.85).strokeCircle(poolX, poolY, 42);
+      this.time.delayedCall(1500, () => {
+        if (!pool.active) return;
+        this.spawnEffect('fire/flame-pillar', poolX, poolY, 0xfb923c, 3.4);
+        const runtime = useGameStore.getState().party[victim.heroId];
+        const currentVictim = this.heroes.find((hero) => hero.heroId === victim.heroId);
+        if (runtime.alive && currentVictim && Math.hypot(currentVictim.x - poolX, currentVictim.y - poolY) < 70) {
+          const damage = calculateIncomingDamage(monster.def.attack * 1.1, runtime.stats, 'fire');
+          const hp = Math.max(0, runtime.hp - damage);
+          useGameStore.getState().updateHero(victim.heroId, { hp, alive: hp > 0 });
+          this.spawnDamageNumber(victim.x, victim.y - 40, '-' + damage, '#fb923c');
+        }
+        pool.destroy();
+      });
+    } else if (affix === 'fast') monster.attackTimer = Math.min(monster.attackTimer, 0.2);
   }
 
   private updateMonsters(dt: number): void {
@@ -209,12 +359,35 @@ export class BattleScene extends Phaser.Scene {
       const tank = this.heroes[0]; const distance = Math.hypot(monster.x - tank.x, monster.y - tank.y);
       if (distance > 150) { monster.x -= Math.min(monster.def.moveSpeed * dt, distance - 150); monster.sprite.setPosition(monster.x, monster.y); monster.label.setPosition(monster.x, monster.y - 40); }
       monster.attackTimer -= dt;
-      if (monster.attackTimer <= 0 && distance <= 190) { monster.attackTimer = 1 / monster.def.attackSpeed; const target = this.heroes[Math.floor(Math.random() * this.heroes.length)]; const runtime = state.party[target.heroId]; if (!runtime.alive) return; const damage = calculateIncomingDamage(monster.def.attack, runtime.stats, monster.def.element); const hp = Math.max(0, runtime.hp - damage); useGameStore.getState().updateHero(target.heroId, { hp, alive: hp > 0 }); this.spawnDamageNumber(target.x, target.y - 40, '-' + damage, '#ff8e8e'); this.spawnEffect('impacts/hit-flash', target.x, target.y, 0xff6d6d); if (hp <= 0) this.addCombatLog('damage', HERO_BY_ID[target.heroId].name + ' 被击倒，稍后会重新加入战斗。'); }
+      if (monster.def.isBoss) { monster.specialTimer -= dt; if (monster.specialTimer <= 0) { monster.specialTimer = 7.5; this.bossSlam(monster); } }
+      if (monster.def.eliteAffixes?.length) { monster.affixTimer -= dt; if (monster.affixTimer <= 0) { monster.affixTimer = 5.5; this.triggerEliteAffix(monster); } }
+      if (monster.attackTimer <= 0 && distance <= 190) { monster.attackTimer = 1 / monster.def.attackSpeed; const tank = this.heroes[0]; const aliveHeroes = this.heroes.filter((actor) => state.party[actor.heroId].alive); const target = state.party[tank.heroId].alive && Math.random() < 0.8 ? tank : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)] ?? tank; const runtime = state.party[target.heroId]; if (!runtime.alive) return; const damage = calculateIncomingDamage(monster.def.attack, runtime.stats, monster.def.element); const hp = Math.max(0, runtime.hp - damage); useGameStore.getState().updateHero(target.heroId, { hp, alive: hp > 0 }); this.spawnDamageNumber(target.x, target.y - 40, '-' + damage, '#ff8e8e'); this.spawnEffect('impacts/hit-flash', target.x, target.y, 0xff6d6d); if (target.heroId === 'yanxiong') this.spawnShieldArc(target.x, target.y, 0xf4c95d); if (monster.def.eliteAffixes?.includes('vampiric')) { const healed = Math.min(monster.def.maxHp - monster.hp, Math.round(damage * 0.35)); monster.hp += healed; this.drawMonsterBar(monster); this.spawnDamageNumber(monster.x, monster.y - 42, '+' + healed, '#70f0a0'); } if (hp <= 0) this.addCombatLog('damage', HERO_BY_ID[target.heroId].name + ' 被击倒，稍后会重新加入战斗。'); }
     });
   }
 
   private applyMonsterDamage(monster: MonsterActor, amount: number, critical: boolean, element: string): void {
-    if (!monster.alive) return; monster.hp = Math.max(0, monster.hp - amount); this.drawMonsterBar(monster); this.spawnDamageNumber(monster.x, monster.y - 48, String(amount), critical ? '#ffe66d' : (elementColors[element] ?? '#ffffff')); if (critical) this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d); if (monster.hp <= 0) { monster.alive = false; monster.sprite.setTint(0x4b5268); monster.sprite.setAlpha(0.45); monster.label.setText(monster.def.name + ' · 已击败'); monster.bars.clear(); this.spawnEffect(monster.def.isBoss ? 'explosions/big-explosion' : 'spawn/shatter-death', monster.x, monster.y, getElementTint(monster.def.element)); this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, monster.def.isBoss ? 120 : 24)); if (monster.def.isBoss) { this.cameras.main.shake(420, 0.016); this.spawnLoot(monster.x, monster.y); } }
+    if (!monster.alive) return;
+    amount = this.time.now < monster.shieldUntil ? Math.round(amount * 0.3) : amount;
+    monster.hp = Math.max(0, monster.hp - amount);
+    this.drawMonsterBar(monster);
+    this.spawnDamageNumber(monster.x, monster.y - 48, String(amount), critical ? '#ffe66d' : (elementColors[element] ?? '#ffffff'));
+    if (critical) this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d);
+    if (monster.hp > 0) return;
+    monster.alive = false;
+    monster.sprite.setTint(0x4b5268).setAlpha(0.45);
+    monster.label.setText(monster.def.name + ' · 已击败');
+    monster.bars.clear();
+    this.spawnEffect(monster.def.isBoss ? 'explosions/big-explosion' : 'spawn/shatter-death', monster.x, monster.y, getElementTint(monster.def.element));
+    if (monster.def.eliteAffixes?.includes('molten')) this.spawnEffect('explosions/big-explosion', monster.x, monster.y, 0xff7a32, 3.4);
+    const rookieGear = Object.values(useGameStore.getState().equipped.wangmengxin).filter((item): item is NonNullable<typeof item> => Boolean(item));
+    if (getEffectiveSetPieceCount(rookieGear, HERO_BY_ID.wangmengxin.setId) >= 4) {
+      this.growthStacks = Math.min(50, this.growthStacks + 1);
+      this.growthBadge?.setText('成长×' + this.growthStacks);
+      if (this.growthBadge) this.tweens.add({ targets: this.growthBadge, scale: 1.25, duration: 110, yoyo: true });
+    }
+    this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, monster.def.isBoss ? 120 : 24));
+    this.spawnLoot(monster.x, monster.y, monster.def.kind);
+    if (monster.def.isBoss) this.cameras.main.shake(420, 0.016);
   }
 
   private finishWave(): void {
@@ -224,11 +397,48 @@ export class BattleScene extends Phaser.Scene {
 
   private finishStage(): void {
     const stage = this.currentStage(); const state = useGameStore.getState(); state.addGold(stage.rewardGold); state.addSouls(stage.rewardSouls); if (typeof localStorage !== 'undefined') saveToStorage(state.exportSave()); state.setRiftProgress(100); this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + stage.rewardGold + ' 金币与 ' + stage.rewardSouls + ' 遗忘之魂。');
-    if (state.inRift) { state.clearRift(180 - state.riftTimeLeft); state.setRiftMode(true); this.time.delayedCall(1200, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
+    if (state.inRift) { state.clearRift(180 - state.riftTimeLeft); state.setRiftMode(true); this.time.delayedCall(1200, () => this.restartBattle()); } else if (state.autoAdvance) { const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id); const nextStage = ADVENTURE_STAGES[currentIndex + 1]; if (nextStage) this.time.delayedCall(1500, () => useGameStore.getState().setStage(nextStage.id, nextStage.chapterId)); else this.time.delayedCall(1500, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
   }
 
-  private spawnLoot(x: number, y: number): void { const state = useGameStore.getState(); const stage = this.currentStage(); let riftLootIndex = 0; const drop = (): void => { const rolled = rollLootDrop(stage.isRift ? 'rift-guardian' : 'boss', stage.level, 25, state.party.yanxiong.stats.primaryAttribute); const setDef = SET_BY_ID[HERO_BY_ID.yanxiong.setId]; const item = stage.isRift ? riftLootIndex++ === 1 ? { ...rolled, rarity: 'set' as const, setId: setDef.id, setName: setDef.name, name: setDef.pieces[riftLootIndex % setDef.pieces.length], beam: 'set' as const } : { ...rolled, rarity: 'legendary' as const, beam: 'legendary' as const } : rolled; state.addItem(item); const color = item.beam === 'primal' ? 0xdc2626 : item.beam === 'set' ? 0x65d98a : 0xff9d4d; const palette = item.beam === 'primal' ? ['#450a0a', '#dc2626', '#fecaca'] : item.beam === 'set' ? ['#064e3b', '#65d98a', '#d1fae5'] : ['#7c2d12', '#ff9d4d', '#ffedd5']; this.spawnEffect('pickups/loot-beam', x + Math.random() * 70 - 35, y, color, 1.15, { palette }); this.addCombatLog('loot', '首领掉落：' + item.name + '，已进入背包。'); }; drop(); if (stage.isRift) { drop(); drop(); playSound('drop'); } }
-  private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 1, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
+  private spawnLoot(x: number, y: number, kind: MonsterDef['kind']): void {
+    const stage = this.currentStage();
+    if (kind === 'normal' && Math.random() > 0.22) return;
+    if (kind !== 'boss' && kind !== 'rift-guardian' && kind !== 'elite' && kind !== 'champion' && kind !== 'normal') return;
+    if (kind === 'champion' && Math.random() > 0.75) return;
+    const isBoss = kind === 'boss' || kind === 'rift-guardian';
+    const count = isBoss ? 2 + Math.floor(Math.random() * 3) : 1;
+    for (let index = 0; index < count; index += 1) {
+      const rarityRoll = Math.random();
+      const rarity = isBoss ? rarityRoll < 0.16 ? 'set' : rarityRoll < 0.52 ? 'legendary' : 'rare' : kind === 'elite' || kind === 'champion' ? rarityRoll < 0.18 ? 'legendary' : 'rare' : rarityRoll < 0.35 ? 'rare' : rarityRoll < 0.7 ? 'magic' : 'common';
+      const item = rollEquipmentItem(stage.level, rarity, Math.random, HERO_BY_ID.yanxiong.primaryAttribute);
+      const dropX = x + (index - (count - 1) / 2) * 32;
+      useGameStore.getState().addItem(item);
+      useGameStore.getState().addGold(8 + stage.level * 3);
+      if (item.rarity === 'rare' || item.rarity === 'legendary' || item.rarity === 'set' || item.primal) {
+        useGameStore.getState().addLootToast(item);
+        playSound('drop');
+      }
+      this.createGroundLoot(item.name, item.rarity, item.quality, dropX, y);
+      this.addCombatLog('loot', `${item.name} 已进入背包。`);
+    }
+  }
+
+  private createGroundLoot(name: string, rarity: string, quality: string | undefined, x: number, y: number): void {
+    const color = quality === 'primal' ? 0xef4444 : rarity === 'set' ? 0x4ade80 : rarity === 'legendary' ? 0xff9d4d : rarity === 'rare' ? 0xfacc15 : rarity === 'magic' ? 0x60a5fa : 0xd4d4d8;
+    const beam = rarity === 'legendary' || rarity === 'set' || quality === 'ancient' || quality === 'primal';
+    const graphics = this.add.graphics().setDepth(20).setBlendMode(Phaser.BlendModes.ADD);
+    if (beam) {
+      graphics.fillStyle(color, 0.1).fillRect(x - 21, y - 330, 42, 330).fillStyle(color, 0.2).fillRect(x - 9, y - 330, 18, 330).fillStyle(0xfff4cc, 0.8).fillRect(x - 2, y - 330, 4, 330);
+      graphics.lineStyle(3, color, 0.9).strokeCircle(x, y, 23).lineStyle(1, 0xfff4cc, 0.85).strokeCircle(x, y, 32);
+      this.tweens.add({ targets: graphics, alpha: 0.45, duration: 420, yoyo: true, repeat: 3 });
+    } else graphics.fillStyle(color, 0.3).fillCircle(x, y, 18).lineStyle(2, color, 0.95).strokeCircle(x, y, 24);
+    const title = rarity === 'set' ? '◆ 套装 · ' : rarity === 'legendary' ? '★ 传奇 · ' : rarity === 'rare' ? '稀有 · ' : '';
+    const label = this.add.text(x, y + 30, title + name, { color: Phaser.Display.Color.IntegerToColor(color).rgba, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', fontStyle: 'bold', stroke: '#100b13', strokeThickness: 4, backgroundColor: '#100b13dd', padding: { x: 6, y: 3 } }).setOrigin(0.5).setDepth(35);
+    const pickup = (): void => { graphics.destroy(); label.destroy(); };
+    graphics.setInteractive(new Phaser.Geom.Rectangle(x - 38, y - 340, 76, 370), Phaser.Geom.Rectangle.Contains).on('pointerdown', pickup);
+    this.time.delayedCall(3200, pickup);
+  }
+  private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 2.6, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
   private spawnDamageNumber(x: number, y: number, value: string, color: string): void { const text = this.add.text(x, y, value, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: value.startsWith('+') ? '14px' : '15px', fontStyle: 'bold', stroke: '#180f22', strokeThickness: 3 }).setOrigin(0.5).setDepth(60); this.tweens.add({ targets: text, y: y - 28, alpha: 0, duration: 760, ease: 'Cubic.easeOut', onComplete: () => text.destroy() }); }
   private drawMonsterBar(monster: MonsterActor): void { monster.bars.clear(); const width = monster.def.isBoss ? 150 : 84; const ratio = Math.max(0, monster.hp / monster.def.maxHp); monster.bars.fillStyle(0x241c2e, 0.9).fillRect(monster.x - width / 2, monster.y - 31, width, 6); monster.bars.fillStyle(monster.def.isBoss ? 0xffbd5c : monster.def.kind === 'elite' ? 0x71b8ff : 0xe26969, 1).fillRect(monster.x - width / 2, monster.y - 31, width * ratio, 6); }
   private refreshHeroHud(): void { this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; actor.bars.clear(); actor.bars.fillStyle(0x241c2e, 0.95).fillRect(actor.x - 27, actor.y - 32, 54, 5).fillStyle(0x5fe18d, 1).fillRect(actor.x - 27, actor.y - 32, 54 * Math.max(0, runtime.hp / runtime.maxHp), 5).fillStyle(0x241c2e, 0.95).fillRect(actor.x - 27, actor.y - 25, 54, 4).fillStyle(0xf1c875, 1).fillRect(actor.x - 27, actor.y - 25, 54 * (runtime.ultimateEnergy / 100), 4); }); }
