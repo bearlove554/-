@@ -11,6 +11,6 @@ export const createPhaserGame = (parent: HTMLElement): Phaser.Game => new Phaser
   roundPixels: true,
   antialias: false,
   render: { antialias: false, pixelArt: true, roundPixels: true },
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1120, height: 560 },
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1120, height: 560, expandParent: false },
   scene: [BattleScene],
 });

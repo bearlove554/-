@@ -1,9 +1,10 @@
 import { AFFIXES, getAffixDefinition, getAffixRollCap, getSlotName, PRIMARY_AFFIXES, SECONDARY_AFFIXES } from '@/data/affixes';
 import { LEGENDARY_POWERS, SET_DEFINITIONS } from '@/data/sets';
+import { UNIQUES } from '@/data/uniques';
 import type { Affix, EquipmentItem, EquipSlot, HeroId, ItemQuality, ItemRarity, PrimaryAttribute, SalvageMaterials } from '@/types/game';
 
 export type MonsterTier = 'normal' | 'champion' | 'elite' | 'boss' | 'rift-guardian' | string;
-export interface LootDrop extends EquipmentItem { beam: 'none' | 'legendary' | 'set' | 'primal'; }
+export interface LootDrop extends EquipmentItem { beam: 'none' | 'legendary' | 'set' | 'primal' | 'unique'; }
 export interface SalvageResult { materials: SalvageMaterials; gold: number; }
 export interface AutoSalvageResult extends SalvageResult { kept: EquipmentItem[]; salvaged: EquipmentItem[]; }
 export interface EnchantResult { item: EquipmentItem; candidates: Affix[]; affixIndex: number; }
@@ -12,6 +13,7 @@ const SLOTS: EquipSlot[] = ['helm', 'shoulders', 'chest', 'gloves', 'belt', 'pan
 const NAMES: Record<EquipSlot, string> = { helm: '头盔', shoulders: '肩甲', chest: '胸甲', gloves: '手套', belt: '腰带', pants: '腿甲', boots: '战靴', weapon: '武器', offhand: '副手', amulet: '护符', ring1: '戒指', ring2: '戒指' };
 const qualityOf = (item: EquipmentItem): ItemQuality => item.quality ?? (item.primal ? 'primal' : item.ancient ? 'ancient' : 'normal');
 const id = (random: () => number): string => `item-${Date.now()}-${Math.floor(random() * 1e6)}`;
+const PREFIXES = ['精钢', '噬魂', '星辉', '暗影', '远古', '寒霜', '烈焰', '秘银', '荒野', '圣耀'];
 
 const chooseRarity = (tier: MonsterTier, magicFind: number, random: () => number): ItemRarity => {
   const bonus = tier === 'rift-guardian' ? 0.22 : tier === 'boss' ? 0.16 : tier === 'elite' ? 0.1 : tier === 'champion' ? 0.04 : 0;
@@ -52,24 +54,29 @@ const rollAffixes = (slot: EquipSlot, rarity: ItemRarity, quality: ItemQuality, 
   return result;
 };
 
-export const rollEquipmentItem = (level: number, rarity: ItemRarity = 'legendary', random = Math.random, focus?: HeroId | PrimaryAttribute): LootDrop => {
+export const rollEquipmentItem = (level: number, rarity: ItemRarity = 'legendary', random = Math.random, focus?: HeroId | PrimaryAttribute, uniqueId?: string): LootDrop => {
+  if (rarity === 'unique') {
+    const unique = uniqueId ? UNIQUES.find((entry) => entry.id === uniqueId) : UNIQUES[Math.floor(random() * UNIQUES.length)];
+    if (!unique) throw new Error('未知的独特装备。');
+    return { id: id(random), name: unique.name, rarity, uniqueId: unique.id, slot: unique.id === 'lone-wolf-ring' && random() < .5 ? 'ring2' : unique.slot, level: Math.max(1, Math.floor(level)), icon: unique.slot, affixes: rollAffixes(unique.slot, 'legendary', 'normal', focus, random), legendaryPower: unique.description, powerId: unique.id, beam: 'unique' };
+  }
   const slot = SLOTS[Math.floor(random() * SLOTS.length)];
   const quality = rarity === 'legendary' || rarity === 'set' ? chooseQuality(level, level >= 70 ? 'rift-guardian' : 'elite', random) : 'normal';
   const set = rarity === 'set' ? SET_DEFINITIONS[Math.floor(random() * SET_DEFINITIONS.length)] : undefined;
   const power = rarity === 'legendary' ? LEGENDARY_POWERS[Math.floor(random() * LEGENDARY_POWERS.length)] : undefined;
-  const name = `${quality === 'primal' ? '太古' : quality === 'ancient' ? '远古' : ''}${set?.name ?? power?.name ?? rarity}${NAMES[slot]}`;
+  const name = `${quality === 'primal' ? '太古' : quality === 'ancient' ? '远古' : ''}${set?.name ?? power?.name ?? PREFIXES[Math.floor(random() * PREFIXES.length)]}${set ? '' : NAMES[slot]}`;
   return { id: id(random), name, rarity, quality, slot, level: Math.max(1, Math.floor(level)), icon: slot, affixes: rollAffixes(slot, rarity, quality, focus, random), setId: set?.id, setName: set?.name, legendaryPower: power?.description, powerId: power?.id, ancient: quality === 'ancient', primal: quality === 'primal', beam: quality === 'primal' ? 'primal' : rarity === 'set' ? 'set' : rarity === 'legendary' ? 'legendary' : 'none' };
 };
 
 export const rollLootDrop = (monsterTier: MonsterTier, stageLevel: number, magicFind = 0, heroFocus?: HeroId | PrimaryAttribute, random = Math.random): LootDrop => {
   const rarity = chooseRarity(monsterTier, magicFind, random);
   const item = rollEquipmentItem(stageLevel, rarity, random, heroFocus);
-  return { ...item, beam: item.quality === 'primal' ? 'primal' : item.rarity === 'set' ? 'set' : item.rarity === 'legendary' ? 'legendary' : 'none' };
+  return { ...item, beam: item.quality === 'primal' ? 'primal' : item.rarity === 'unique' ? 'unique' : item.rarity === 'set' ? 'set' : item.rarity === 'legendary' ? 'legendary' : 'none' };
 };
 
 export const salvageItem = (item: EquipmentItem): SalvageResult => {
-  const multiplier = ({ common: 1, magic: 2, rare: 4, legendary: 8, set: 10 } as Record<ItemRarity, number>)[item.rarity] * (qualityOf(item) === 'primal' ? 3 : qualityOf(item) === 'ancient' ? 2 : 1);
-  return { materials: { reusableParts: item.rarity === 'common' ? multiplier : 0, arcaneDust: item.rarity === 'magic' ? multiplier : item.rarity === 'rare' ? multiplier * 2 : 0, forgottenSouls: item.rarity === 'legendary' || item.rarity === 'set' ? multiplier : 0 }, gold: Math.max(10, Math.round(item.level * multiplier * 1.5)) };
+  const multiplier = ({ common: 1, magic: 2, rare: 4, legendary: 8, set: 10, unique: 12 } as Record<ItemRarity, number>)[item.rarity] * (qualityOf(item) === 'primal' ? 3 : qualityOf(item) === 'ancient' ? 2 : 1);
+  return { materials: { reusableParts: item.rarity === 'common' ? multiplier : 0, arcaneDust: item.rarity === 'magic' ? multiplier : item.rarity === 'rare' ? multiplier * 2 : 0, forgottenSouls: item.rarity === 'legendary' || item.rarity === 'set' || item.rarity === 'unique' ? multiplier : 0 }, gold: Math.max(10, Math.round(item.level * multiplier * 1.5)) };
 };
 
 export const autoSalvage = (items: EquipmentItem[]): AutoSalvageResult => {

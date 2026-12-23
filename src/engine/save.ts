@@ -1,3 +1,5 @@
+import { createSkillTrees, sanitizeSkillTree } from '@/data/skillTrees';
+import { HERO_IDS } from '@/types/game';
 import type { SaveData } from '@/types/game';
 
 export const SAVE_KEY = 'five-heroes-diablo-save';
@@ -8,7 +10,10 @@ export const serializeSave = (save: SaveData): string => JSON.stringify({ ...sav
 export const parseSave = (value: string): SaveData => {
   const parsed: unknown = JSON.parse(value);
   if (!parsed || typeof parsed !== 'object' || !('party' in parsed) || !('bag' in parsed)) throw new Error('存档格式无效。');
-  return { ...(parsed as SaveData), version: 3 };
+  const save = parsed as SaveData;
+  const party = save.party;
+  const skillTrees = Object.fromEntries(HERO_IDS.map((heroId) => [heroId, sanitizeSkillTree(heroId, party[heroId]?.level ?? 1, save.skillTrees?.[heroId])])) as SaveData['skillTrees'];
+  return { ...save, skillTrees: skillTrees ?? createSkillTrees(), version: 3 };
 };
 export const calculateOfflineSummary = (savedAt: number, now = Date.now()): OfflineSummary => {
   const elapsedMs = Math.min(OFFLINE_CAP_MS, Math.max(0, now - savedAt));

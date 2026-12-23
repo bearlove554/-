@@ -17,10 +17,10 @@ export const applyHealing = (currentHp: number, maxHp: number, healing: number):
 
 export const getSetTransformation = (heroId: HeroId, equipment: EquipmentItem[]): string | undefined => getSkillTransformation(equipment, HERO_BY_ID[heroId]);
 
-export const calculateTransformedSkillDamage = (heroId: HeroId, equipment: EquipmentItem[], attacker: CombatStats, defender: Pick<MonsterDef, 'armor' | 'allResist'>, skill: SkillDef, random = Math.random): DamageResult => {
+export const calculateTransformedSkillDamage = (heroId: HeroId, equipment: EquipmentItem[], attacker: CombatStats, defender: Pick<MonsterDef, 'armor' | 'allResist'>, skill: SkillDef, random = Math.random, modifiers: { damage?: number; ultimate?: boolean } = {}): DamageResult => {
   const result = calculateSkillDamage(attacker, defender, skill, random);
   const pieces = getEffectiveSetPieceCount(equipment, HERO_BY_ID[heroId].setId);
-  const multiplier = pieces >= 6 ? 1.35 : pieces >= 4 ? 1.15 : pieces >= 2 ? 1.08 : 1;
+  const multiplier = (pieces >= 6 ? 1.35 : pieces >= 4 ? 1.15 : pieces >= 2 ? 1.08 : 1) * (1 + (modifiers.damage ?? 0)) * (modifiers.ultimate ? attacker.ultimateDamageMultiplier ?? 1 : 1);
   return { ...result, amount: Math.max(1, Math.round(result.amount * multiplier)), rawAmount: Math.round(result.rawAmount * multiplier) };
 };
 

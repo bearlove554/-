@@ -104,6 +104,7 @@ export interface CombatStats {
   activeSetBonuses: SetBonus[];
   shield: number;
   paragonLevel: number;
+  ultimateDamageMultiplier?: number;
 }
 
 export interface HeroRuntime {
@@ -158,6 +159,14 @@ export interface StageDef {
   rewardSouls: number;
   isBossStage?: boolean;
   isRift?: boolean;
+  isSpecial?: boolean;
+  specialTag?: string;
+  exclusiveUniqueIds?: string[];
+  goldMultiplier?: number;
+  materialsMultiplier?: number;
+  dropMultiplier?: number;
+  primalBonus?: number;
+  arenaTint?: number;
 }
 
 export type EquipSlot =
@@ -174,7 +183,7 @@ export type EquipSlot =
   | 'ring1'
   | 'ring2';
 
-export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary' | 'set';
+export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary' | 'set' | 'unique';
 export type ItemQuality = 'normal' | 'ancient' | 'primal';
 export type AffixKind = 'primary' | 'secondary';
 
@@ -200,10 +209,11 @@ export interface EquipmentItem {
   setName?: string;
   legendaryPower?: string;
   powerId?: string;
+  uniqueId?: string;
   enchantedAffixIndex?: number;
   ancient?: boolean;
   primal?: boolean;
-  beam?: 'none' | 'legendary' | 'set' | 'primal';
+  beam?: 'none' | 'legendary' | 'set' | 'primal' | 'unique';
 }
 
 export interface CombatLogEntry {
@@ -221,7 +231,7 @@ export interface LootToast {
   at: number;
 }
 
-export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets' | 'codex';
+export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'sets' | 'codex' | 'skills';
 export type GameSpeed = 1 | 2;
 
 export interface SaveData {
@@ -240,6 +250,7 @@ export interface SaveData {
   audio?: { muted: boolean; volume: number };
   riftBestTime?: number;
   ownedPowerIds?: string[];
+  skillTrees?: Record<HeroId, string[]>;
 }
 
 export interface ParagonData { level: number; allocations: { primary: number; crit: number; attackSpeed: number; allResist: number }; }
