@@ -16,7 +16,7 @@ import { useGameStore } from '@/store/gameStore';
 import { PET_BY_ID, rollMutantPet } from '@/data/pets';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
-interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
+interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
 interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; specialTimer: number; affixTimer: number; affixIndex: number; shieldUntil: number; regenTimer: number; grievousWounds: number; alive: boolean; }
 
 const WORLD_WIDTH = 1120;
@@ -105,7 +105,7 @@ export class BattleScene extends Phaser.Scene {
       const label = this.add.text(x, y + 34, hero.name, { color: hero.color, fontSize: '13px', fontFamily: 'Microsoft YaHei, sans-serif', fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(31);
       const hpText = this.add.text(x, y - 40, '', { color: '#dcfce7', fontSize: '10px', fontFamily: 'Consolas, Microsoft YaHei, monospace', fontStyle: 'bold', stroke: '#090d16', strokeThickness: 3 }).setOrigin(0.5).setDepth(32);
       const bars = this.add.graphics().setDepth(31);
-      return { heroId: hero.id, sprite, label, hpText, bars, x, y, attackTimer: index * 0.25, skillTimer: 1.2 + index * 0.4, skillIndex: 0, reviveTimer: 0 };
+      return { heroId: hero.id, sprite, label, hpText, bars, x, y, animOffsetX: 0, animOffsetY: 0, attackTimer: index * 0.25, skillTimer: 1.2 + index * 0.4, skillIndex: 0, reviveTimer: 0 };
     });
   }
 
@@ -175,7 +175,7 @@ export class BattleScene extends Phaser.Scene {
         const desiredX = index === 0 ? Math.max(250, target.x - 92) : 150 + index * 74;
         actor.x += (desiredX - actor.x) * Math.min(1, dt * 2.4);
         actor.y += ((index % 2 === 0 ? 330 : 400) - actor.y) * Math.min(1, dt * 2);
-        actor.sprite.setPosition(actor.x, actor.y); actor.label.setPosition(actor.x, actor.y + 34); actor.hpText.setPosition(actor.x, actor.y - 40);
+        actor.sprite.setPosition(actor.x + actor.animOffsetX, actor.y + actor.animOffsetY); actor.label.setPosition(actor.x, actor.y + 34); actor.hpText.setPosition(actor.x, actor.y - 40);
       }
       actor.attackTimer -= dt; actor.skillTimer -= dt;
       if (actor.heroId === 'wangmengxin') this.growthBadge?.setPosition(actor.x, actor.y - 72);
@@ -190,6 +190,7 @@ export class BattleScene extends Phaser.Scene {
     actor.sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => actor.sprite.play(customHeroKey(actor.heroId) + '-idle', true));
     const config = HERO_BY_ID[actor.heroId];
     const useSkill = actor.skillTimer <= 0;
+    this.playHeroCastAction(actor, useSkill, false);
     const unlocked = [0, 1, 2].filter((skillIndex) => isSkillUnlocked(actor.heroId, useGameStore.getState().skillTrees[actor.heroId], skillIndex));
     const strategy = useGameStore.getState().strategies[actor.heroId];
     const skillIndex = strategy === 'burst' ? unlocked.slice().sort((a, c) => config.skills[c].coefficient - config.skills[a].coefficient)[0] : strategy === 'support' ? this.supportSkillIndex(actor.heroId, unlocked) : unlocked[actor.skillIndex++ % unlocked.length];
@@ -236,7 +237,7 @@ export class BattleScene extends Phaser.Scene {
     if (heroId === 'laosi' && skill.id === 'shadow-turret') this.spawnTurret(heroId, target.x - 40, target.y - 20);
     if (heroId === 'wangmengxin' && skill.id === 'summon-slime') this.spawnSlime(heroId, 0, hasUnique(equipment, 'rookie-cheatsheet') && Math.random() < .35);
     if (tree.mimic > 0 && heroId === 'wangmengxin' && skill.id === 'mimic-bolt') { const victim = this.monsters.find((monster) => monster.alive); if (victim) this.applyMonsterDamage(victim, Math.round(runtime.stats.damage * tree.mimic), false, skill.element, heroId); }
-    if (heroId === 'yanxiong' && pieces >= 6) { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', target.x + wave * 38 - 38, target.y, 0xd99a58, 2.6); this.spawnEffect('spawn/summon-rise', target.x, target.y - 36, 0xd99a58, 2.6); }
+    if (heroId === 'yanxiong' && pieces >= 6) { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('impacts/ground-slam', target.x + wave * 38 - 38, target.y, 0xd99a58, 2.6); this.spawnEffect('spawn/summon-rise', target.x, target.y - 36, 0xd99a58, 2.6); }
     if (heroId === 'laopeng' && pieces >= 6) for (let meteor = 0; meteor < 5; meteor += 1) this.spawnEffect('fire/meteor', 720 + Math.random() * 300, 160 + Math.random() * 260, 0xff8a32, 0.7);
     if (heroId === 'laosi' && pieces >= 6) { this.spawnEffect('shadow/shadow-tendrils', target.x - 30, target.y, 0x9b8afb, 0.8); this.spawnEffect('projectiles/homing-missile', target.x + 20, target.y - 20, 0x64c6b2, 0.8); }
     if (heroId === 'xiaoshuo' && pieces >= 6) this.spawnEffect('holy/smite', target.x, target.y, 0xfff3aa, 2.6);
@@ -260,12 +261,14 @@ export class BattleScene extends Phaser.Scene {
 
   private castUltimate(heroId: HeroId): void {
     const config = HERO_BY_ID[heroId]; const skill = modifyTreeSkill(heroId, useGameStore.getState().skillTrees[heroId], config.skills[3]); const runtime = useGameStore.getState().party[heroId];
+    const caster = this.heroes.find((actor) => actor.heroId === heroId);
+    if (caster) { caster.sprite.play(customHeroKey(heroId) + '-attack', true); caster.sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => caster.sprite.play(customHeroKey(heroId) + '-idle', true)); this.playHeroCastAction(caster, true, true); }
     const target = this.closestMonster(500, 350); if (!target && skill.targetMode !== 'all-allies') return;
     if (skill.targetMode === 'all-allies') this.heroes.forEach((actor) => { const current = useGameStore.getState().party[actor.heroId]; useGameStore.getState().updateHero(actor.heroId, { hp: current.maxHp, alive: true }); });
     else this.monsters.filter((entry) => entry.alive).forEach((entry) => { const equipment = Object.values(useGameStore.getState().equipped[heroId]).filter((item): item is NonNullable<typeof item> => Boolean(item)); const result = calculateTransformedSkillDamage(heroId, equipment, runtime.stats, entry.def, skill, () => 0.01); this.applyMonsterDamage(entry, Math.round(result.amount * this.growthMultiplier(heroId)), true, skill.element, heroId); });
     this.spawnEffect(skill.effectId, target?.x ?? 460, target?.y ?? 330, getElementTint(skill.element), 1.2);
     this.cameras.main.shake(260, 0.012); this.addCombatLog('damage', config.name + ' 释放「' + skill.name + '」，战场被像素特效撕裂！');
-    if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('moves/earth-stomp', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 3.4); this.spawnEffect('spawn/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 3.4); }
+    if (heroId === 'yanxiong') { for (let wave = 0; wave < 3; wave += 1) this.spawnEffect('impacts/ground-slam', 700 + wave * 74, 300 + (wave % 2) * 70, 0xd99a58, 3.4); this.spawnEffect('spawn/summon-rise', target?.x ?? 760, target?.y ?? 330, 0xd99a58, 3.4); }
     this.showSkillCallout(heroId, skill, true);
     if (heroId === 'laopeng') for (let meteor = 0; meteor < 8; meteor += 1) this.spawnEffect('fire/meteor', 700 + Math.random() * 340, 140 + Math.random() * 300, 0xff8a32, 3.4);
     if (heroId === 'laosi') { this.spawnTurret(heroId, (target?.x ?? 780) - 42, (target?.y ?? 330) - 22); this.spawnEffect('shadow/shadow-tendrils', target?.x ?? 780, target?.y ?? 330, 0x9b8afb, 3.4); for (let arrow = 0; arrow < 6; arrow += 1) this.spawnEffect('projectiles/homing-missile', 700 + Math.random() * 320, 160 + Math.random() * 270, 0x64c6b2, 2.6); }
@@ -414,7 +417,7 @@ export class BattleScene extends Phaser.Scene {
       monster.attackTimer -= dt;
       if (monster.def.isBoss) { monster.regenTimer -= dt; if (monster.regenTimer <= 0) { monster.regenTimer = 1; const heal = applyGrievousWounds(Math.round(monster.def.maxHp * (monster.def.regenPerSecond ?? .012)), monster.grievousWounds); if (heal > 0 && monster.hp < monster.def.maxHp) { monster.hp = Math.min(monster.def.maxHp, monster.hp + heal); this.spawnDamageNumber(monster.x, monster.y - 58, '+' + heal, '#70f0a0'); monster.label.setText(monster.def.name + '  · 再生中' + (monster.grievousWounds >= .5 ? '  重伤 -50%' : '')); this.drawMonsterBar(monster); } } monster.specialTimer -= dt; if (monster.specialTimer <= 0) { monster.specialTimer = 7.5; this.bossSlam(monster); } }
       if (monster.def.eliteAffixes?.length) { monster.affixTimer -= dt; if (monster.affixTimer <= 0) { monster.affixTimer = 5.5; this.triggerEliteAffix(monster); } }
-      if (monster.attackTimer <= 0 && distance <= 190) { monster.attackTimer = 1 / monster.def.attackSpeed; const tank = this.heroes[0]; const aliveHeroes = this.heroes.filter((actor) => state.party[actor.heroId].alive); const target = state.party[tank.heroId].alive && Math.random() < Math.min(.98, .8 + state.party[tank.heroId].stats.aggroBonus) ? tank : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)] ?? tank; const runtime = state.party[target.heroId]; if (!runtime.alive) return; const incoming = calculateIncomingDamage(monster.def.attack, runtime.stats, monster.def.element); const { hpDamage, remainingHp } = this.applyHeroDamage(target, incoming, '#ff6b7a'); this.spawnEffect('impacts/hit-flash', target.x, target.y, 0xff6d6d); if (target.heroId === 'yanxiong') { this.spawnShieldArc(target.x, target.y, 0xf4c95d); const gear = Object.values(state.equipped.yanxiong).filter((item): item is NonNullable<typeof item> => Boolean(item)); const thorns = getSkillModifiers('yanxiong', state.skillTrees.yanxiong).thorns; if (hasUnique(gear, 'bear-earth-boots') || thorns > 0) this.monsters.filter((enemy) => enemy.alive && Math.hypot(enemy.x - target.x, enemy.y - target.y) < 150).forEach((enemy) => this.applyMonsterDamage(enemy, Math.round(runtime.stats.damage * (hasUnique(gear, 'bear-earth-boots') ? 1.8 : thorns)), false, 'physical', 'yanxiong')); } if (monster.def.eliteAffixes?.includes('vampiric')) { const healed = Math.min(monster.def.maxHp - monster.hp, Math.round(hpDamage * 0.35)); if (healed > 0) { monster.hp += healed; this.drawMonsterBar(monster); this.spawnDamageNumber(monster.x, monster.y - 42, `+HP ${healed}`, '#70f0a0'); } } if (remainingHp <= 0) this.addCombatLog('damage', HERO_BY_ID[target.heroId].name + ' 被击倒，稍后会重新加入战斗。'); }
+      if (monster.attackTimer <= 0 && distance <= 190) { monster.attackTimer = 1 / monster.def.attackSpeed; const tank = this.heroes[0]; const aliveHeroes = this.heroes.filter((actor) => state.party[actor.heroId].alive); const target = state.party[tank.heroId].alive && Math.random() < Math.min(.98, .8 + state.party[tank.heroId].stats.aggroBonus) ? tank : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)] ?? tank; const runtime = state.party[target.heroId]; if (!runtime.alive) return; const incoming = calculateIncomingDamage(monster.def.attack, runtime.stats, monster.def.element); const { hpDamage, remainingHp } = this.applyHeroDamage(target, incoming, '#ff6b7a'); target.sprite.setTintFill(0xff5a6e); this.time.delayedCall(110, () => { if (target.sprite.active) target.sprite.clearTint(); }); this.spawnEffect('impacts/hit-spark', target.x, target.y, 0xff6d6d, 2.0); if (target.heroId === 'yanxiong') { this.spawnShieldArc(target.x, target.y, 0xf4c95d); const gear = Object.values(state.equipped.yanxiong).filter((item): item is NonNullable<typeof item> => Boolean(item)); const thorns = getSkillModifiers('yanxiong', state.skillTrees.yanxiong).thorns; if (hasUnique(gear, 'bear-earth-boots') || thorns > 0) this.monsters.filter((enemy) => enemy.alive && Math.hypot(enemy.x - target.x, enemy.y - target.y) < 150).forEach((enemy) => this.applyMonsterDamage(enemy, Math.round(runtime.stats.damage * (hasUnique(gear, 'bear-earth-boots') ? 1.8 : thorns)), false, 'physical', 'yanxiong')); } if (monster.def.eliteAffixes?.includes('vampiric')) { const healed = Math.min(monster.def.maxHp - monster.hp, Math.round(hpDamage * 0.35)); if (healed > 0) { monster.hp += healed; this.drawMonsterBar(monster); this.spawnDamageNumber(monster.x, monster.y - 42, `+HP ${healed}`, '#70f0a0'); } } if (remainingHp <= 0) this.addCombatLog('damage', HERO_BY_ID[target.heroId].name + ' 被击倒，稍后会重新加入战斗。'); }
     });
   }
 
@@ -549,6 +552,30 @@ export class BattleScene extends Phaser.Scene {
     const pickup = (): void => { graphics.destroy(); label.destroy(); };
     graphics.setInteractive(new Phaser.Geom.Rectangle(x - 38, y - 340, 76, 370), Phaser.Geom.Rectangle.Contains).on('pointerdown', pickup);
     this.time.delayedCall(3200, pickup);
+  }
+  private playHeroCastAction(actor: HeroActor, isSkill: boolean, isUltimate: boolean): void {
+    const heroId = actor.heroId;
+    const tint = getElementTint(HERO_BY_ID[heroId].element);
+    if (isSkill || isUltimate) {
+      const aura = this.add.graphics().setDepth(25).setBlendMode(Phaser.BlendModes.ADD);
+      aura.lineStyle(isUltimate ? 4 : 2.5, tint, 0.9).strokeCircle(actor.x, actor.y + 18, isUltimate ? 34 : 22);
+      this.tweens.add({ targets: aura, alpha: 0, scale: 1.5, duration: isUltimate ? 520 : 320, onComplete: () => aura.destroy() });
+    }
+    this.tweens.killTweensOf(actor);
+    if (heroId === 'yanxiong') {
+      const lunge = isUltimate ? 34 : isSkill ? 24 : 14;
+      const jump = isUltimate ? -34 : isSkill ? -10 : 0;
+      this.tweens.add({ targets: actor, animOffsetX: lunge, animOffsetY: jump, duration: isUltimate ? 160 : 110, ease: 'Back.easeOut', yoyo: true, onComplete: () => { actor.animOffsetX = 0; actor.animOffsetY = 0; } });
+      this.tweens.add({ targets: actor.sprite, angle: isUltimate ? 18 : 12, scaleX: isUltimate ? 2.95 : 2.75, scaleY: isUltimate ? 2.95 : 2.75, duration: 120, yoyo: true, onComplete: () => { actor.sprite.setAngle(0).setScale(2.5); } });
+    } else if (heroId === 'laosi') {
+      const recoil = isUltimate ? -18 : isSkill ? -12 : -7;
+      this.tweens.add({ targets: actor, animOffsetX: recoil, animOffsetY: isUltimate ? -16 : 0, duration: 95, ease: 'Cubic.easeOut', yoyo: true, onComplete: () => { actor.animOffsetX = 0; actor.animOffsetY = 0; } });
+      this.tweens.add({ targets: actor.sprite, angle: -9, scaleX: 2.7, scaleY: 2.4, duration: 95, yoyo: true, onComplete: () => { actor.sprite.setAngle(0).setScale(2.5); } });
+    } else {
+      const lift = isUltimate ? -24 : isSkill ? -14 : -6;
+      this.tweens.add({ targets: actor, animOffsetX: isSkill ? 10 : 5, animOffsetY: lift, duration: isUltimate ? 180 : 120, ease: 'Sine.easeOut', yoyo: true, onComplete: () => { actor.animOffsetX = 0; actor.animOffsetY = 0; } });
+      this.tweens.add({ targets: actor.sprite, scaleX: isUltimate ? 2.9 : 2.72, scaleY: isUltimate ? 2.9 : 2.72, duration: 130, yoyo: true, onComplete: () => { actor.sprite.setScale(2.5); } });
+    }
   }
   private applyHeroDamage(target: HeroActor, incoming: number, color: string): { hpDamage: number; remainingHp: number } {
     const runtime = useGameStore.getState().party[target.heroId];

@@ -17,7 +17,7 @@ export const HEROES: HeroConfig[] = [
     setId: 'earthshaker-bear',
     skills: [
       skill({ id: 'bear-cleave', name: '狂熊裂斩', description: '挥舞重刃，对前方敌人造成物理伤害。', element: 'physical', targetMode: 'single-enemy', coefficient: 2.05, cooldown: 2.2, resourceCost: 10, effectId: 'melee/heavy-cleave' }),
-      skill({ id: 'earthquake', name: '裂地斩', description: '撼动地面，对目标周围造成范围伤害。', element: 'physical', targetMode: 'area-enemy', coefficient: 1.7, cooldown: 5.2, resourceCost: 18, radius: 90, effectId: 'moves/earth-stomp', setProc: '2件：裂地斩附加流血。' }),
+      skill({ id: 'earthquake', name: '裂地斩', description: '撼动地面，对目标周围造成范围伤害。', element: 'physical', targetMode: 'area-enemy', coefficient: 1.7, cooldown: 5.2, resourceCost: 18, radius: 90, effectId: 'impacts/ground-slam', setProc: '2件：裂地斩附加流血。' }),
       skill({ id: 'taunt', name: '熊灵咆哮', description: '嘲讽附近敌人并获得短暂减伤。', element: 'physical', targetMode: 'area-enemy', coefficient: 0.8, cooldown: 8, resourceCost: 20, radius: 120, effectId: 'impacts/ground-slam', setProc: '4件：减伤提高至60%。' }),
       skill({ id: 'bear-ult', name: '三连地震·岩熊共鸣', description: '连续释放三道地震波，并召唤岩熊分身砸地。', element: 'physical', targetMode: 'all-enemies', coefficient: 5.4, cooldown: 0, resourceCost: 100, effectId: 'explosions/big-explosion', isUltimate: true, setProc: '6件：裂地斩进化为三连地震波。' }),
     ],
@@ -54,9 +54,9 @@ export const HEROES: HeroConfig[] = [
     growth: { strength: 1.4, dexterity: 5.2, intelligence: 1.8, vitality: 2.4 },
     setId: 'phantom-volley',
     skills: [
-      skill({ id: 'volley', name: '机关连射', description: '快速射出三支穿透箭矢。', element: 'physical', targetMode: 'single-enemy', coefficient: 2.15, cooldown: 1.6, resourceCost: 8, effectId: 'moves/arrow-shot' }),
+      skill({ id: 'volley', name: '机关连射', description: '快速射出三支穿透箭矢。', element: 'physical', targetMode: 'single-enemy', coefficient: 2.15, cooldown: 1.6, resourceCost: 8, effectId: 'projectiles/arrow' }),
       skill({ id: 'shadow-turret', name: '暗影箭塔', description: '召唤箭塔协同攻击当前目标。', element: 'shadow', targetMode: 'single-enemy', coefficient: 1.65, cooldown: 6.5, resourceCost: 18, effectId: 'shadow/shadow-tendrils', setProc: '4件：箭塔同步释放多重箭。' }),
-      skill({ id: 'rolling-shot', name: '翻滚射击', description: '翻滚并射出一枚高暴击暗影箭，附加剧毒重伤。', element: 'shadow', targetMode: 'single-enemy', coefficient: 2.8, cooldown: 5.8, resourceCost: 16, effectId: 'moves/dash-strike', setProc: '2件：翻滚零冷却并提高暴击。' }),
+      skill({ id: 'rolling-shot', name: '翻滚射击', description: '翻滚并射出一枚高暴击暗影箭，附加剧毒重伤。', element: 'shadow', targetMode: 'single-enemy', coefficient: 2.8, cooldown: 5.8, resourceCost: 16, effectId: 'shadow/dark-explosion', setProc: '2件：翻滚零冷却并提高暴击。' }),
       skill({ id: 'phantom-storm', name: '千矢幻影风暴', description: '召唤暗影分身，箭雨锁定所有敌人。', element: 'shadow', targetMode: 'all-enemies', coefficient: 5.8, cooldown: 0, resourceCost: 100, effectId: 'projectiles/homing-missile', isUltimate: true, setProc: '6件：多重箭分裂为追踪弹幕风暴。' }),
     ],
   },
