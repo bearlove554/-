@@ -37,6 +37,12 @@ export class BattleScene extends Phaser.Scene {
   private vfx!: PixelFxRenderer;
   private waveIndex = 0;
   private waveTransitioning = false;
+  private awaitingVictoryContinue = false;
+  private pendingVictoryAction: 'next-stage' | 'next-rift' | 'restart' = 'restart';
+  private runGold = 0;
+  private runXp = 0;
+  private runItems: EquipmentItem[] = [];
+  private runPets: string[] = [];
   private riftElapsed = 0;
 
   public constructor() { super('BattleScene'); }
@@ -58,15 +64,16 @@ export class BattleScene extends Phaser.Scene {
     const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
     if (rookie) this.growthBadge = this.add.text(rookie.x, rookie.y - 72, '成长×0', { color: '#86efac', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '14px', fontStyle: 'bold', stroke: '#10251a', strokeThickness: 4, backgroundColor: '#0b1c13dd', padding: { x: 6, y: 3 } }).setOrigin(0.5).setDepth(45);
     this.bindUltimateKeys();
-    useGameStore.getState().registerEngine({ onUltimate: (heroId) => this.castUltimate(heroId), onStageChange: () => this.restartBattle() });
+    useGameStore.getState().registerEngine({ onUltimate: (heroId) => this.castUltimate(heroId), onStageChange: () => this.restartBattle(), onContinue: () => this.proceedAfterVictory() });
     this.restartBattle();
   }
 
   public update(_time: number, delta: number): void {
     const state = useGameStore.getState();
     const dt = Math.min(0.08, delta / 1000) * state.gameSpeed;
-    if (state.inRift) { this.riftElapsed += dt; state.setRiftTimeLeft(180 - this.riftElapsed); if (this.riftElapsed >= 180) { this.addCombatLog('stage', '秘境时限已到，队伍返回营地。'); state.setRiftMode(false); } }
     this.vfx.update(dt);
+    if (this.awaitingVictoryContinue) { this.refreshHeroHud(); return; }
+    if (state.inRift) { this.riftElapsed += dt; state.setRiftTimeLeft(180 - this.riftElapsed); if (this.riftElapsed >= 180) { this.addCombatLog('stage', '秘境时限已到，队伍返回营地。'); state.setRiftMode(false); } }
     this.updateHeroes(dt);
     this.updateMonsters(dt);
     this.refreshHeroHud();
@@ -111,6 +118,12 @@ export class BattleScene extends Phaser.Scene {
     if (stage.arenaTint) this.arenaTintLayer = this.add.graphics().setDepth(-89).fillStyle(stage.arenaTint, .12).fillRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
     this.waveIndex = 0;
     this.waveTransitioning = false;
+    this.awaitingVictoryContinue = false;
+    this.runGold = 0;
+    this.runXp = 0;
+    this.runItems = [];
+    this.runPets = [];
+    useGameStore.getState().setVictorySummary(undefined);
     this.growthStacks = 0;
     this.growthBadge?.setText('成长×0');
     if (useGameStore.getState().inRift) this.riftElapsed = 0;
@@ -417,7 +430,7 @@ export class BattleScene extends Phaser.Scene {
     monster.alive = false;
     monster.sprite.setTint(0x4b5268).setAlpha(0.45);
     monster.label.setText(monster.def.name + ' · 已击败');
-    if (monster.def.isMutantPet && monster.def.mutantPetId) { useGameStore.getState().capturePet(monster.def.mutantPetId); this.addCombatLog('loot', '捕获变异宝宝：' + (PET_BY_ID[monster.def.mutantPetId]?.name ?? monster.def.name) + '！'); }
+    if (monster.def.isMutantPet && monster.def.mutantPetId) { const petName = PET_BY_ID[monster.def.mutantPetId]?.name ?? monster.def.name; useGameStore.getState().capturePet(monster.def.mutantPetId); this.runPets.push(petName); this.addCombatLog('loot', '捕获变异宝宝：' + petName + '！'); }
     monster.bars.clear();
     monster.hpText.setText('');
     this.spawnEffect(monster.def.isBoss ? 'explosions/big-explosion' : 'spawn/shatter-death', monster.x, monster.y, getElementTint(monster.def.element));
@@ -431,7 +444,9 @@ export class BattleScene extends Phaser.Scene {
       const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
       if (rookie) this.grantHeroBuff('wangmengxin', 'growth-stack', `成长 +${this.growthStacks * 3}%伤`, '#86efac', 15000, rookie.x, rookie.y);
     }
-    this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, monster.def.isBoss ? 120 : 24));
+    const xpAward = monster.def.isBoss ? 120 : 24;
+    this.runXp += xpAward;
+    this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, xpAward));
     this.spawnLoot(monster.x, monster.y, monster.def.kind);
     if (monster.def.isBoss) this.cameras.main.shake(420, 0.016);
   }
@@ -442,8 +457,52 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private finishStage(): void {
-    const stage = this.currentStage(); const state = useGameStore.getState(); state.addGold(Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1))); state.addSouls(Math.round(stage.rewardSouls * (stage.materialsMultiplier ?? 1))); if (typeof localStorage !== 'undefined') saveToStorage(state.exportSave()); state.setRiftProgress(100); this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + stage.rewardGold + ' 金币与 ' + stage.rewardSouls + ' 遗忘之魂。');
-    if (state.inRift) { state.clearRift(180 - state.riftTimeLeft); state.setRiftMode(true); this.time.delayedCall(1200, () => this.restartBattle()); } else if (state.autoAdvance) { const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id); const nextStage = ADVENTURE_STAGES[currentIndex + 1]; if (nextStage) this.time.delayedCall(1500, () => useGameStore.getState().setStage(nextStage.id, nextStage.chapterId)); else this.time.delayedCall(1500, () => this.restartBattle()); } else { this.time.delayedCall(1500, () => this.restartBattle()); }
+    const stage = this.currentStage(); const state = useGameStore.getState();
+    const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1));
+    const rewardSouls = Math.round(stage.rewardSouls * (stage.materialsMultiplier ?? 1));
+    state.addGold(rewardGold); state.addSouls(rewardSouls);
+    if (typeof localStorage !== 'undefined') saveToStorage(state.exportSave());
+    state.setRiftProgress(100);
+    playSound('level');
+    this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + rewardGold + ' 金币与 ' + rewardSouls + ' 遗忘之魂。');
+    const rarityRank: Record<string, number> = { unique: 6, set: 5, legendary: 4, rare: 3, magic: 2, common: 1 };
+    const sortedItems = [...this.runItems].sort((a, b) => (b.primal ? 10 : 0) + (rarityRank[b.rarity] ?? 0) - ((a.primal ? 10 : 0) + (rarityRank[a.rarity] ?? 0)));
+    let nextLabel = '即将重新挑战本关';
+    if (state.inRift) {
+      const clearedFloor = state.riftFloor;
+      state.clearRift(180 - state.riftTimeLeft);
+      const nextFloor = useGameStore.getState().riftFloor;
+      this.pendingVictoryAction = 'next-rift';
+      nextLabel = `即将深入：大秘境 第 ${nextFloor} 层`;
+      this.awaitingVictoryContinue = true;
+      useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: true, riftFloor: clearedFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 4500, paused: false });
+      return;
+    }
+    const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id);
+    const nextStage = ADVENTURE_STAGES[currentIndex + 1];
+    if (state.autoAdvance && nextStage) {
+      this.pendingVictoryAction = 'next-stage';
+      nextLabel = `即将推进：${nextStage.chapterName} · ${nextStage.name}`;
+    } else {
+      this.pendingVictoryAction = 'restart';
+      nextLabel = `即将继续刷图：${stage.name}`;
+    }
+    this.awaitingVictoryContinue = true;
+    state.setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: false, riftFloor: state.riftFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 4500, paused: false });
+  }
+
+  private proceedAfterVictory(): void {
+    if (!this.awaitingVictoryContinue) return;
+    this.awaitingVictoryContinue = false;
+    const state = useGameStore.getState();
+    if (this.pendingVictoryAction === 'next-rift') { state.setRiftMode(true); return; }
+    if (this.pendingVictoryAction === 'next-stage') {
+      const stage = this.currentStage();
+      const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id);
+      const nextStage = ADVENTURE_STAGES[currentIndex + 1];
+      if (nextStage) { state.setStage(nextStage.id, nextStage.chapterId); return; }
+    }
+    this.restartBattle();
   }
 
   private spawnLoot(x: number, y: number, kind: MonsterDef['kind']): void {
@@ -461,7 +520,10 @@ export class BattleScene extends Phaser.Scene {
       const item = uniqueId ? rollEquipmentItem(stage.level, 'unique', Math.random, undefined, uniqueId) : rollEquipmentItem(stage.level, rarity, Math.random, HERO_BY_ID.yanxiong.primaryAttribute);
       const dropX = x + (index - (count - 1) / 2) * 32;
       useGameStore.getState().addItem(item);
-      useGameStore.getState().addGold(Math.round((8 + stage.level * 3) * (stage.goldMultiplier ?? 1) * (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed')) ? 1.8 : 1) * (1 + lootStats.goldFind)));
+      this.runItems.push(item);
+      const droppedGold = Math.round((8 + stage.level * 3) * (stage.goldMultiplier ?? 1) * (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed')) ? 1.8 : 1) * (1 + lootStats.goldFind));
+      this.runGold += droppedGold;
+      useGameStore.getState().addGold(droppedGold);
       if (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed'))) this.heroes.forEach((hero) => { const current = useGameStore.getState().party[hero.heroId]; const healed = Math.round(current.maxHp * .08); useGameStore.getState().updateHero(hero.heroId, { hp: Math.min(current.maxHp, current.hp + healed) }); useGameStore.getState().recordCombat(hero.heroId, 'healing', healed); });
       if (item.rarity === 'rare' || item.rarity === 'legendary' || item.rarity === 'set' || item.rarity === 'unique' || item.primal) {
         useGameStore.getState().addLootToast(item);
