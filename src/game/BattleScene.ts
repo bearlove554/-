@@ -12,11 +12,13 @@ import { saveToStorage } from '@/engine/save';
 import { SET_BY_ID } from '@/data/sets';
 import { customAssetPath, customHeroKey, customMonsterFile, preloadCustomSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
 import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
+import { AMBIENT_PRESETS, isPartyWiped, type AmbientTheme } from '@/engine/vfx/atmosphere';
 import { useGameStore } from '@/store/gameStore';
 import { PET_BY_ID, rollMutantPet } from '@/data/pets';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
+interface AmbientParticle { graphics: Phaser.GameObjects.Graphics; x: number; y: number; phase: number; speed: number; size: number; }
 interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; specialTimer: number; affixTimer: number; affixIndex: number; shieldUntil: number; regenTimer: number; grievousWounds: number; alive: boolean; }
 
 const WORLD_WIDTH = 1120;
@@ -44,6 +46,11 @@ export class BattleScene extends Phaser.Scene {
   private runItems: EquipmentItem[] = [];
   private runPets: string[] = [];
   private riftElapsed = 0;
+  private ambientParticles: AmbientParticle[] = [];
+  private ambientTheme?: AmbientTheme;
+  private torchGlows: Phaser.GameObjects.Graphics[] = [];
+  private hitstopTimer = 0;
+  private awaitingDefeatAction = false;
 
   public constructor() { super('BattleScene'); }
 
@@ -64,7 +71,7 @@ export class BattleScene extends Phaser.Scene {
     const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
     if (rookie) this.growthBadge = this.add.text(rookie.x, rookie.y - 72, '成长×0', { color: '#86efac', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '14px', fontStyle: 'bold', stroke: '#10251a', strokeThickness: 4, backgroundColor: '#0b1c13dd', padding: { x: 6, y: 3 } }).setOrigin(0.5).setDepth(45);
     this.bindUltimateKeys();
-    useGameStore.getState().registerEngine({ onUltimate: (heroId) => this.castUltimate(heroId), onStageChange: () => this.restartBattle(), onContinue: () => this.proceedAfterVictory() });
+    useGameStore.getState().registerEngine({ onUltimate: (heroId) => this.castUltimate(heroId), onStageChange: () => this.restartBattle(), onContinue: () => this.proceedAfterVictory(), onRetry: () => this.restartBattle(), onRetreat: () => this.restartBattle() });
     this.restartBattle();
   }
 
@@ -72,27 +79,33 @@ export class BattleScene extends Phaser.Scene {
     const state = useGameStore.getState();
     const dt = Math.min(0.08, delta / 1000) * state.gameSpeed;
     this.vfx.update(dt);
-    if (this.awaitingVictoryContinue) { this.refreshHeroHud(); return; }
+    this.updateAtmosphere(dt);
+    if (this.awaitingVictoryContinue || this.awaitingDefeatAction) { this.refreshHeroHud(); return; }
+    if (this.hitstopTimer > 0) { this.hitstopTimer = Math.max(0, this.hitstopTimer - delta / 1000); this.refreshHeroHud(); return; }
     if (state.inRift) { this.riftElapsed += dt; state.setRiftTimeLeft(180 - this.riftElapsed); if (this.riftElapsed >= 180) { this.addCombatLog('stage', '秘境时限已到，队伍返回营地。'); state.setRiftMode(false); } }
     this.updateHeroes(dt);
     this.updateMonsters(dt);
+    if (isPartyWiped(useGameStore.getState().party)) { this.beginDefeat(); this.refreshHeroHud(); return; }
     this.refreshHeroHud();
     if (!this.waveTransitioning && this.monsters.length > 0 && this.monsters.every((monster) => !monster.alive)) this.finishWave();
   }
 
-  public shutdown(): void { this.vfx?.destroy(); useGameStore.getState().registerEngine({}); }
+  public shutdown(): void { this.vfx?.destroy(); this.ambientParticles.forEach((particle) => particle.graphics.destroy()); this.ambientParticles = []; this.torchGlows.forEach((glow) => glow.destroy()); this.torchGlows = []; useGameStore.getState().registerEngine({}); }
 
   private drawArena(): void {
     const background = this.add.graphics().setDepth(-100);
     background.fillStyle(0x090d16, 1).fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     background.fillStyle(0x151b2b, 1).fillRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
     background.lineStyle(2, 0x423b52, 0.85).strokeRoundedRect(32, 82, WORLD_WIDTH - 64, 416, 12);
+    background.lineStyle(7, 0x080910, 0.82).strokeRoundedRect(24, 74, WORLD_WIDTH - 48, 432, 18);
+    background.lineStyle(1, 0x8a7048, 0.32).strokeRoundedRect(39, 89, WORLD_WIDTH - 78, 402, 8);
     const activeStage = getStageById(useGameStore.getState().currentStageId);
-    const initialTheme = useGameStore.getState().inRift ? 'abyss' : activeStage.theme;
+    const initialTheme = useGameStore.getState().inRift ? 'rift' : activeStage.theme;
     for (let row = 0; row < 13; row += 1) for (let column = 0; column < 35; column += 1) this.add.image(column * 32 + 16, row * 32 + 16, 'custom-floor-' + (initialTheme === 'rift' ? 'abyss' : initialTheme)).setAlpha(0.7).setDepth(-90);
     const banner = this.add.text(56, 32, '五雄暗黑纪元  ·  半自动远征', { color: '#f1c875', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '20px', fontStyle: 'bold' }).setDepth(20);
     banner.setShadow(2, 2, '#000000', 4, true, true);
     this.add.text(56, 58, '自动推进 · 手动终极 · PixelFX 战斗演出', { color: '#8d98ad', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px' }).setDepth(20);
+    this.createAtmosphere(initialTheme);
   }
 
   private createHeroes(): void {
@@ -119,6 +132,8 @@ export class BattleScene extends Phaser.Scene {
     this.waveIndex = 0;
     this.waveTransitioning = false;
     this.awaitingVictoryContinue = false;
+    this.awaitingDefeatAction = false;
+    this.hitstopTimer = 0;
     this.runGold = 0;
     this.runXp = 0;
     this.runItems = [];
@@ -127,9 +142,66 @@ export class BattleScene extends Phaser.Scene {
     this.growthStacks = 0;
     this.growthBadge?.setText('成长×0');
     if (useGameStore.getState().inRift) this.riftElapsed = 0;
-    const theme = this.currentStage().theme; this.children.list.filter((entry): entry is Phaser.GameObjects.Image => entry instanceof Phaser.GameObjects.Image && entry.depth === -90).forEach((tile) => tile.setTexture('custom-floor-' + (theme === 'rift' ? 'abyss' : theme)));
+    const theme = this.currentStage().theme; this.restyleAtmosphere(theme); this.children.list.filter((entry): entry is Phaser.GameObjects.Image => entry instanceof Phaser.GameObjects.Image && entry.depth === -90).forEach((tile) => tile.setTexture('custom-floor-' + (theme === 'rift' ? 'abyss' : theme)));
     this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; actor.attackTimer = 0.2; actor.skillTimer = 1; actor.skillIndex = 0; actor.reviveTimer = 0; actor.sprite.setAlpha(1); useGameStore.getState().updateHero(actor.heroId, { hp: runtime.maxHp, mp: runtime.maxMp, alive: true }); });
     this.spawnWave();
+  }
+
+  private beginDefeat(): void {
+    if (this.awaitingDefeatAction) return;
+    this.awaitingDefeatAction = true;
+    this.waveTransitioning = false;
+    this.awaitingVictoryContinue = false;
+    this.time.removeAllEvents();
+    const stage = this.currentStage();
+    const state = useGameStore.getState();
+    state.setVictorySummary(undefined);
+    state.setDefeatSummary({ stageName: stage.name, isRift: Boolean(stage.isRift), riftFloor: state.riftFloor, waveReached: Math.min(stage.waves, this.waveIndex + 1), totalWaves: stage.waves, canRetreat: true, retreatLabel: stage.isRift ? '退出大秘境整备' : '退回上一关整备' });
+    state.addCombatLog({ kind: 'stage', message: '五雄全员倒下，远征暂时中止。' });
+  }
+
+  private createAtmosphere(theme: AmbientTheme): void {
+    this.ambientTheme = theme;
+    this.torchGlows = [[48, 96], [WORLD_WIDTH - 48, 96], [48, WORLD_HEIGHT - 76], [WORLD_WIDTH - 48, WORLD_HEIGHT - 76]].map(([x, y]) => {
+      const sconce = this.add.graphics().setDepth(-65);
+      sconce.fillStyle(0x211715, 1).fillRect(x - 9, y - 7, 18, 22).lineStyle(2, 0x756044, 0.9).strokeRect(x - 9, y - 7, 18, 22);
+      sconce.fillStyle(0xd58a39, 1).fillTriangle(x - 8, y - 7, x + 8, y - 7, x, y - 25);
+      const glow = this.add.graphics().setDepth(-64).setBlendMode(Phaser.BlendModes.ADD);
+      return glow;
+    });
+    const count = 22;
+    this.ambientParticles = Array.from({ length: count }, (_, index) => {
+      const graphics = this.add.graphics().setDepth(-63).setBlendMode(Phaser.BlendModes.ADD);
+      return { graphics, x: 70 + Math.random() * (WORLD_WIDTH - 140), y: 120 + Math.random() * 340, phase: index * 1.7, speed: 0.65 + Math.random() * 0.8, size: 1.5 + Math.random() * 1.7 };
+    });
+    this.restyleAtmosphere(theme);
+  }
+
+  private restyleAtmosphere(theme: AmbientTheme): void {
+    if (this.ambientTheme === theme && this.ambientParticles.length > 0) { this.ambientTheme = theme; } else this.ambientTheme = theme;
+    const preset = AMBIENT_PRESETS[theme];
+    this.ambientParticles.forEach((particle, index) => { particle.phase += index * 0.23; particle.graphics.clear().fillStyle(index % 4 === 0 ? preset.accent : preset.color, 0.42).fillCircle(0, 0, particle.size); });
+  }
+
+  private updateAtmosphere(dt: number): void {
+    if (!this.ambientParticles.length) return;
+    const theme = this.currentStage().theme;
+    if (theme !== this.ambientTheme) this.restyleAtmosphere(theme);
+    const preset = AMBIENT_PRESETS[theme];
+    this.ambientParticles.forEach((particle) => {
+      particle.phase += dt * particle.speed;
+      particle.x += (preset.driftX + Math.sin(particle.phase * 1.3) * 5) * dt;
+      particle.y += (preset.driftY + Math.cos(particle.phase) * 3) * dt;
+      if (particle.x < 52) particle.x = WORLD_WIDTH - 52; if (particle.x > WORLD_WIDTH - 52) particle.x = 52;
+      if (particle.y < 96) particle.y = WORLD_HEIGHT - 78; if (particle.y > WORLD_HEIGHT - 72) particle.y = 100;
+      const flicker = 0.45 + (Math.sin(particle.phase * 3) + 1) * preset.flicker;
+      particle.graphics.setPosition(particle.x, particle.y).setAlpha(flicker);
+    });
+    this.torchGlows.forEach((glow, index) => {
+      const x = index % 2 === 0 ? 48 : WORLD_WIDTH - 48; const y = index < 2 ? 96 : WORLD_HEIGHT - 76;
+      const pulse = 0.1 + (Math.sin(this.time.now / 145 + index * 1.9) + 1) * 0.055;
+      glow.clear().fillStyle(0xffa43a, pulse * 0.25).fillCircle(x, y - 12, 42).fillStyle(0xffc15d, pulse * 0.7).fillCircle(x, y - 13, 16).fillStyle(0xffe3a0, pulse).fillCircle(x, y - 17, 5);
+    });
   }
 
   private currentStage() { const state = useGameStore.getState(); return state.inRift ? createGreaterRift(state.riftFloor) : getStageById(state.currentStageId); }
@@ -260,6 +332,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private castUltimate(heroId: HeroId): void {
+    this.hitstopTimer = 0.045;
     const config = HERO_BY_ID[heroId]; const skill = modifyTreeSkill(heroId, useGameStore.getState().skillTrees[heroId], config.skills[3]); const runtime = useGameStore.getState().party[heroId];
     const caster = this.heroes.find((actor) => actor.heroId === heroId);
     if (caster) { caster.sprite.play(customHeroKey(heroId) + '-attack', true); caster.sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => caster.sprite.play(customHeroKey(heroId) + '-idle', true)); this.playHeroCastAction(caster, true, true); }
