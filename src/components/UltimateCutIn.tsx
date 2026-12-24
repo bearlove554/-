@@ -15,7 +15,7 @@ export function UltimateCutIn(): React.ReactElement | null {
   return <div key={cutIn.id} className="pointer-events-none absolute inset-x-0 top-14 z-[80] flex justify-center overflow-hidden px-3" aria-live="polite">
     <div className="ultimate-cut-in relative flex w-full max-w-2xl items-center gap-3 overflow-hidden border-y border-white/25 bg-gradient-to-r from-[#0a0b12]/95 via-[#181522]/95 to-[#090a10]/95 px-3 py-2 shadow-[0_10px_40px_rgba(0,0,0,.7)]" style={{ '--hero-tint': cutIn.color } as React.CSSProperties}>
       <div className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: cutIn.color, boxShadow: '0 0 22px 5px ' + cutIn.color + '88' }} />
-      <img src={'/assets/custom/hero_' + cutIn.heroId + '_portrait.png'} alt="" className="h-[4.5rem] w-[4.5rem] shrink-0 border border-white/20 object-cover [image-rendering:pixelated]" />
+      <img src={import.meta.env.BASE_URL + 'assets/custom/hero_' + cutIn.heroId + '_portrait.png'} alt="" className="h-[4.5rem] w-[4.5rem] shrink-0 rounded-md border border-white/25 bg-zinc-950/90 object-cover [image-rendering:pixelated]" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2"><span className="text-lg font-black tracking-wide text-white drop-shadow">{hero.name}</span><span className="text-xs font-semibold text-zinc-300">{hero.title}</span></div>
         <div className="my-0.5 text-[10px] font-black tracking-[.3em]" style={{ color: cutIn.color }}>★ 终极爆发 ★</div>
