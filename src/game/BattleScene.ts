@@ -19,6 +19,7 @@ import { BEAR_PENG_DAMAGE_BONUS, isBearPengWindowActive, nextRookieSynergyStacks
 import { aggregateBlessings, getStreakMultipliers, SHRINE_DEFS, type ShrineType } from '@/data/roguelike';
 import { getTormentTier } from '@/data/torment';
 import { getGemDisplayName, rollRandomGemDrop } from '@/data/gems';
+import { getMassacreTier } from '@/engine/massacre';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
@@ -652,8 +653,10 @@ export class BattleScene extends Phaser.Scene {
       const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
       if (rookie) this.grantHeroBuff('wangmengxin', 'growth-stack', `成长 +${this.growthStacks * 3}%伤`, '#86efac', 15000, rookie.x, rookie.y);
     }
-    const torment = getTormentTier(useGameStore.getState().inRift ? 0 : useGameStore.getState().tormentLevel);
-    const xpAward = Math.round((monster.def.isBoss ? 120 : 24) * torment.goldXpMultiplier);
+    const curState = useGameStore.getState();
+    const torment = getTormentTier(curState.inRift ? 0 : curState.tormentLevel);
+    const massacre = curState.massacreExpiresAt > Date.now() ? getMassacreTier(curState.massacreCount) : getMassacreTier(0);
+    const xpAward = Math.round((monster.def.isBoss ? 120 : 24) * torment.goldXpMultiplier * (1 + massacre.xpBonus));
     this.runXp += xpAward;
     const isBossOrGoblin = Boolean(monster.def.isBoss || monster.isGoblin);
     useGameStore.getState().recordIdleKill(isBossOrGoblin);
@@ -777,7 +780,9 @@ export class BattleScene extends Phaser.Scene {
       const item = uniqueId ? rollEquipmentItem(stage.level, 'unique', Math.random, undefined, uniqueId) : rollEquipmentItem(stage.level, rarity, Math.random, HERO_BY_ID.yanxiong.primaryAttribute);
       const dropX = x + (index - (count - 1) / 2) * 32;
       const dropOutcome = useGameStore.getState().receiveDropItem(item);
-      const droppedGold = Math.round((8 + stage.level * 3) * (stage.goldMultiplier ?? 1) * (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed')) ? 1.8 : 1) * (1 + lootStats.goldFind));
+      const dropState = useGameStore.getState();
+      const massacreGold = dropState.massacreExpiresAt > Date.now() ? 1 + getMassacreTier(dropState.massacreCount).goldBonus : 1;
+      const droppedGold = Math.round((8 + stage.level * 3) * (stage.goldMultiplier ?? 1) * massacreGold * (Object.values(dropState.equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed')) ? 1.8 : 1) * (1 + lootStats.goldFind));
       this.runGold += droppedGold + dropOutcome.salvagedGold;
       useGameStore.getState().addGold(droppedGold);
       if (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed'))) this.heroes.forEach((hero) => { const current = useGameStore.getState().party[hero.heroId]; const healed = Math.round(current.maxHp * .08); useGameStore.getState().updateHero(hero.heroId, { hp: Math.min(current.maxHp, current.hp + healed) }); useGameStore.getState().recordCombat(hero.heroId, 'healing', healed); });

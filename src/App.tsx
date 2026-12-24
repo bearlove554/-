@@ -20,6 +20,7 @@ import { DefeatBanner } from '@/components/DefeatBanner';
 import { MilestoneBar } from '@/components/MilestoneBar';
 import { BossHpBar } from '@/components/BossHpBar';
 import { IdleBar } from '@/components/IdleBar';
+import { MassacreBadge } from '@/components/MassacreBadge';
 import { saveToStorage, parseSave } from '@/engine/save';
 import { setAudioOptions } from '@/engine/audio';
 import { calculateItemPower } from '@/engine/stats';
@@ -133,6 +134,7 @@ export default function App(): ReactElement {
             className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden [&>canvas]:!h-full [&>canvas]:!w-full [&>canvas]:max-h-full [&>canvas]:max-w-full"
           />
           <BossHpBar />
+          <MassacreBadge />
           <CombatMeter />
           <VictoryBanner />
           <UltimateCutIn />
