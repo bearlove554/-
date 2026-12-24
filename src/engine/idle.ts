@@ -6,6 +6,7 @@ export const DEFAULT_IDLE_CONFIG: IdleConfig = {
   autoRetreatOnDefeat: true,
   fastSettlement: false,
   autoSkillOnLevelUp: true,
+  vfxQuality: 'medium',
 };
 
 export const createIdleSessionStats = (now = Date.now()): IdleSessionStats => ({

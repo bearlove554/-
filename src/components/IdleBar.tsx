@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useGameStore } from '@/store/gameStore';
 import { computeIdleRates, formatDuration } from '@/engine/idle';
-import type { AutoSalvageFilter } from '@/types/game';
+import type { AutoSalvageFilter, VfxQuality } from '@/types/game';
 
 export function IdleBar(): ReactElement {
   const idleConfig = useGameStore((state) => state.idleConfig);
@@ -58,6 +58,19 @@ export function IdleBar(): ReactElement {
       </div>
 
       <div className="ml-auto flex flex-wrap items-center gap-1.5 text-[10px]">
+        <label className="flex items-center gap-1 text-zinc-400" title="特效多了可切到「流畅」大幅提升帧率">
+          <span>特效</span>
+          <select
+            value={idleConfig.vfxQuality ?? 'medium'}
+            onChange={(event) => setIdleConfig({ vfxQuality: event.target.value as VfxQuality })}
+            className="rounded border border-zinc-700/80 bg-[#151320] px-1.5 py-0.5 text-[10px] font-bold text-sky-200 outline-none focus:border-sky-300/60"
+          >
+            <option value="low">流畅(省性能)</option>
+            <option value="medium">均衡(推荐)</option>
+            <option value="high">华丽(全开)</option>
+          </select>
+        </label>
+
         <label className="flex items-center gap-1 text-zinc-400">
           <span>自动分解</span>
           <select

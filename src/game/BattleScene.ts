@@ -11,7 +11,7 @@ import { playSound } from '@/engine/audio';
 import { saveToStorage } from '@/engine/save';
 import { SET_BY_ID } from '@/data/sets';
 import { customAssetPath, customHeroKey, customMonsterFile, preloadCustomSprite, preloadTinyDungeon } from '@/engine/sprites/spriteAtlas';
-import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
+import { PixelFxRenderer, VFX_QUALITY_BUDGETS } from '@/engine/vfx/pixelFx';
 import { getHeroVfxGrowth } from '@/engine/vfx/vfxGrowth';
 import { AMBIENT_PRESETS, isPartyWiped, type AmbientTheme } from '@/engine/vfx/atmosphere';
 import { useGameStore } from '@/store/gameStore';
@@ -46,6 +46,7 @@ export class BattleScene extends Phaser.Scene {
   private shrineContainer?: Phaser.GameObjects.Container;
   private conduitTickTimer = 0;
   private bossHudSyncTimer = 0;
+  private activeDamageTexts = 0;
   private skillCasts: Record<HeroId, number> = { yanxiong: 0, laopeng: 0, laosi: 0, xiaoshuo: 0, wangmengxin: 0 };
   private growthBadge?: Phaser.GameObjects.Text;
   private arenaTintLayer?: Phaser.GameObjects.Graphics;
@@ -90,6 +91,7 @@ export class BattleScene extends Phaser.Scene {
 
   public update(_time: number, delta: number): void {
     const state = useGameStore.getState();
+    this.vfx.setQuality(state.idleConfig.vfxQuality ?? 'medium');
     const dt = Math.min(0.08, delta / 1000) * state.gameSpeed;
     this.vfx.update(dt);
     this.updateAtmosphere(dt);
@@ -314,7 +316,7 @@ export class BattleScene extends Phaser.Scene {
     const blessings = aggregateBlessings(useGameStore.getState().activeBlessings);
     const shrineFrenzy = useGameStore.getState().activeShrine?.type === 'frenzy' && (useGameStore.getState().activeShrine?.expiresAt ?? 0) > Date.now();
     if (useSkill && skill) { playSound('magic'); actor.skillIndex += 1; actor.skillTimer = skill.cooldown * Math.max(0.2, 1 - runtime.stats.cooldownReduction - blessings.cooldownReductionBonus); this.showSkillCallout(actor.heroId, skill, false); this.executeSkill(actor.heroId, skill, target); if (blessings.skillHealPercent > 0) { this.heroes.forEach((ally) => { const cur = useGameStore.getState().party[ally.heroId]; if (!cur.alive) return; const heal = Math.round(cur.maxHp * blessings.skillHealPercent); const overflow = Math.max(0, cur.hp + heal - cur.maxHp); useGameStore.getState().updateHero(ally.heroId, { hp: Math.min(cur.maxHp, cur.hp + heal), ...(overflow > 0 ? { stats: { ...cur.stats, shield: cur.stats.shield + overflow } } : {}) }); }); } }
-    else { const vfxCurve = getHeroVfxGrowth(runtime.level, runtime.stats.setPieces); const boostedStats = { ...runtime.stats, critChance: Math.min(0.98, runtime.stats.critChance + blessings.critChanceBonus + (shrineFrenzy ? 0.4 : 0)), extraHits: runtime.stats.extraHits + blessings.extraHits }; const sequence = calculateAttackSequence(boostedStats); for (let hit = 0; hit < sequence.hits; hit += 1) { this.time.delayedCall(hit * 100, () => { if (!target.alive) return; const result = calculateBasicDamage(boostedStats, target.def, config.element); this.applyMonsterDamage(target, Math.round(result.amount * this.growthMultiplier(actor.heroId) * blessings.damageMultiplier), result.critical, config.element, actor.heroId); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element), vfxCurve.basicScale); if (sequence.comboTriggered || hit > 0) this.spawnDamageNumber(target.x, target.y - 62 - hit * 8, '连击! ' + result.amount, '#ffe66d'); if (hit === sequence.hits - 1) playSound(result.critical ? 'crit' : 'melee'); }); } }
+    else { const vfxCurve = getHeroVfxGrowth(runtime.level, runtime.stats.setPieces); const vfxBudget = VFX_QUALITY_BUDGETS[useGameStore.getState().idleConfig.vfxQuality ?? 'medium']; const boostedStats = { ...runtime.stats, critChance: Math.min(0.98, runtime.stats.critChance + blessings.critChanceBonus + (shrineFrenzy ? 0.4 : 0)), extraHits: runtime.stats.extraHits + blessings.extraHits }; const sequence = calculateAttackSequence(boostedStats); for (let hit = 0; hit < sequence.hits; hit += 1) { this.time.delayedCall(hit * 100, () => { if (!target.alive) return; const result = calculateBasicDamage(boostedStats, target.def, config.element); this.applyMonsterDamage(target, Math.round(result.amount * this.growthMultiplier(actor.heroId) * blessings.damageMultiplier), result.critical, config.element, actor.heroId); if (vfxBudget.allowBasicHitFx) this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element), vfxCurve.basicScale); else this.spawnQuickSpark(target.x, target.y, getElementTint(config.element), result.critical); if (sequence.comboTriggered || hit > 0) this.spawnDamageNumber(target.x, target.y - 62 - hit * 8, '连击! ' + result.amount, '#ffe66d'); if (hit === sequence.hits - 1) playSound(result.critical ? 'crit' : 'melee'); }); } }
     useGameStore.getState().updateHero(actor.heroId, { ultimateEnergy: Math.min(100, runtime.ultimateEnergy + Math.round((useSkill ? 10 : 6) * blessings.ultEnergyMultiplier)), mp: Math.max(0, runtime.mp - (skill?.resourceCost ?? 0)) });
   }
 
@@ -632,7 +634,11 @@ export class BattleScene extends Phaser.Scene {
     this.drawMonsterBar(monster);
     this.spawnDamageNumber(monster.x, monster.y - 48, String(amount), critical ? '#ffe66d' : (elementColors[element] ?? '#ffffff'));
     if (critical) {
-      this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d);
+      if (VFX_QUALITY_BUDGETS[useGameStore.getState().idleConfig.vfxQuality ?? 'medium'].allowBasicHitFx) {
+        this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d);
+      } else {
+        this.spawnQuickSpark(monster.x, monster.y, 0xffe66d, true);
+      }
       if (sourceHeroId === 'laosi') {
         const priest = useGameStore.getState().party.xiaoshuo;
         if (priest.alive) useGameStore.getState().updateHero('xiaoshuo', { ultimateEnergy: Math.min(100, priest.ultimateEnergy + SI_SHUO_CRIT_ENERGY) });
@@ -874,8 +880,23 @@ export class BattleScene extends Phaser.Scene {
     useGameStore.getState().updateHero(heroId, { activeBuffs: [...existing, { id, label, color, expiresAt: now + durationMs }] });
     this.spawnDamageNumber(x, y - 56, `▲ ${label}`, color);
   }
-  private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 2.6, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
-  private spawnDamageNumber(x: number, y: number, value: string, color: string): void { const isHeroLoss = value.startsWith('-HP'); const isBuff = value.startsWith('▲') || value.startsWith('护盾'); const text = this.add.text(x, y, value, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: isHeroLoss ? '16px' : isBuff ? '13px' : value.startsWith('+') ? '14px' : '15px', fontStyle: 'bold', stroke: '#100a18', strokeThickness: isHeroLoss ? 4 : 3 }).setOrigin(0.5).setDepth(65); this.tweens.add({ targets: text, y: y - (isBuff ? 36 : 30), alpha: 0, duration: isBuff ? 1050 : 850, ease: 'Cubic.easeOut', onComplete: () => text.destroy() }); }
+  private spawnQuickSpark(x: number, y: number, tint: number, isCrit: boolean): void {
+    const spark = this.add.graphics().setDepth(42).setBlendMode(Phaser.BlendModes.ADD);
+    const r = isCrit ? 14 : 8;
+    spark.fillStyle(tint, isCrit ? 0.75 : 0.55).fillCircle(x, y, r * 0.55);
+    spark.lineStyle(isCrit ? 2.5 : 1.5, isCrit ? 0xfff3aa : tint, 0.9).strokeCircle(x, y, r);
+    this.tweens.add({ targets: spark, alpha: 0, duration: isCrit ? 180 : 120, onComplete: () => spark.destroy() });
+  }
+  private spawnEffect(effectId: string, x: number, y: number, tint: number, scale = 2.2, extra: Record<string, unknown> = {}): void { this.vfx.spawn(effectId, x, y, { tint, scale, seed: Math.floor(Date.now() % 10000), ...extra }); }
+  private spawnDamageNumber(x: number, y: number, value: string, color: string): void {
+    const isHeroLoss = value.startsWith('-HP');
+    const isBuff = value.startsWith('▲') || value.startsWith('护盾') || value.startsWith('⚡') || value.startsWith('💰') || value.startsWith('💎');
+    const maxTexts = VFX_QUALITY_BUDGETS[useGameStore.getState().idleConfig.vfxQuality ?? 'medium'].maxDamageTexts;
+    if (!isHeroLoss && !isBuff && this.activeDamageTexts >= maxTexts) return;
+    this.activeDamageTexts += 1;
+    const text = this.add.text(x, y, value, { color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: isHeroLoss ? '16px' : isBuff ? '13px' : value.startsWith('+') ? '14px' : '15px', fontStyle: 'bold', stroke: '#100a18', strokeThickness: isHeroLoss ? 4 : 3 }).setOrigin(0.5).setDepth(65);
+    this.tweens.add({ targets: text, y: y - (isBuff ? 36 : 30), alpha: 0, duration: isBuff ? 950 : 750, ease: 'Cubic.easeOut', onComplete: () => { this.activeDamageTexts = Math.max(0, this.activeDamageTexts - 1); text.destroy(); } });
+  }
   private drawMonsterBar(monster: MonsterActor): void { monster.bars.clear(); const width = monster.def.isBoss ? 150 : 84; const ratio = Math.max(0, monster.hp / monster.def.maxHp); monster.bars.fillStyle(0x241c2e, 0.9).fillRect(monster.x - width / 2, monster.y - 26, width, 6); if (monster.def.isBoss && monster.grievousWounds >= .5) { monster.label.setText(monster.def.name + '  重伤 -50%').setColor('#d8b4fe'); } else if (monster.def.isBoss) monster.label.setColor('#ffc857');
     monster.bars.fillStyle(monster.def.isBoss ? 0xffbd5c : monster.def.kind === 'elite' ? 0x71b8ff : 0xe26969, 1).fillRect(monster.x - width / 2, monster.y - 26, width * ratio, 6);
     monster.hpText.setPosition(monster.x, monster.y - 35).setText(`${Math.ceil(monster.hp).toLocaleString()}/${monster.def.maxHp.toLocaleString()}`); }

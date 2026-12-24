@@ -267,6 +267,7 @@ export interface LootToast {
 export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'merchant' | 'pets' | 'sets' | 'codex' | 'skills';
 export type GameSpeed = 1 | 2 | 3;
 export type AutoSalvageFilter = 'off' | 'common' | 'magic' | 'rare';
+export type VfxQuality = 'low' | 'medium' | 'high';
 
 export interface IdleConfig {
   autoSalvage: AutoSalvageFilter;
@@ -274,6 +275,7 @@ export interface IdleConfig {
   autoRetreatOnDefeat: boolean;
   fastSettlement: boolean;
   autoSkillOnLevelUp: boolean;
+  vfxQuality: VfxQuality;
 }
 
 export interface IdleSessionStats {
