@@ -13,7 +13,7 @@ export const parseSave = (value: string): SaveData => {
   const save = parsed as SaveData;
   const party = save.party;
   const skillTrees = Object.fromEntries(HERO_IDS.map((heroId) => [heroId, sanitizeSkillTree(heroId, party[heroId]?.level ?? 1, save.skillTrees?.[heroId])])) as SaveData['skillTrees'];
-  return { ...save, skillTrees: skillTrees ?? createSkillTrees(), strategies: save.strategies ?? Object.fromEntries(HERO_IDS.map((heroId) => [heroId, 'balanced'])), ownedPetIds: save.ownedPetIds ?? [], activePetIds: (save.activePetIds ?? []).slice(0, 2), version: 3 };
+  return { ...save, skillTrees: skillTrees ?? createSkillTrees(), strategies: save.strategies ?? Object.fromEntries(HERO_IDS.map((heroId) => [heroId, 'balanced'])), ownedPetIds: save.ownedPetIds ?? [], activePetIds: (save.activePetIds ?? []).slice(0, 2), claimedMilestones: Array.isArray(save.claimedMilestones) ? save.claimedMilestones.filter((id): id is string => typeof id === 'string') : [], version: 3 };
 };
 export const calculateOfflineSummary = (savedAt: number, now = Date.now()): OfflineSummary => {
   const elapsedMs = Math.min(OFFLINE_CAP_MS, Math.max(0, now - savedAt));

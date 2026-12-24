@@ -284,6 +284,7 @@ export interface SaveData {
   strategies?: Partial<Record<HeroId, AutoSkillStrategy>>;
   ownedPetIds?: string[];
   activePetIds?: string[];
+  claimedMilestones?: string[];
 }
 
 export interface ParagonData { level: number; allocations: { primary: number; crit: number; attackSpeed: number; allResist: number }; }

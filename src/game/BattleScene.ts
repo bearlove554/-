@@ -15,6 +15,7 @@ import { PixelFxRenderer } from '@/engine/vfx/pixelFx';
 import { AMBIENT_PRESETS, isPartyWiped, type AmbientTheme } from '@/engine/vfx/atmosphere';
 import { useGameStore } from '@/store/gameStore';
 import { PET_BY_ID, rollMutantPet } from '@/data/pets';
+import { BEAR_PENG_DAMAGE_BONUS, isBearPengWindowActive, nextRookieSynergyStacks, ROOKIE_BOMBARDMENT_MULTIPLIER, SI_SHUO_ARROW_MULTIPLIER, SI_SHUO_CRIT_ENERGY } from '@/data/synergies';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
@@ -33,6 +34,8 @@ export class BattleScene extends Phaser.Scene {
   private turrets: Phaser.GameObjects.Image[] = [];
   private growthStacks = 0;
   private cheatStacks = 0;
+  private bearPengActivatedAt?: number;
+  private rookieBrotherStacks = 0;
   private skillCasts: Record<HeroId, number> = { yanxiong: 0, laopeng: 0, laosi: 0, xiaoshuo: 0, wangmengxin: 0 };
   private growthBadge?: Phaser.GameObjects.Text;
   private arenaTintLayer?: Phaser.GameObjects.Graphics;
@@ -306,6 +309,17 @@ export class BattleScene extends Phaser.Scene {
         }
       });
       this.spawnEffect(skill.effectId, this.heroes.find((entry) => entry.heroId === heroId)?.x ?? 300, 360, getElementTint(skill.element));
+      if (heroId === 'xiaoshuo') {
+        const arrowTarget = this.closestMonster(400, 360);
+        const healer = this.heroes.find((entry) => entry.heroId === 'xiaoshuo');
+        if (arrowTarget && healer) {
+          this.spawnProjectile(healer, arrowTarget.x, arrowTarget.y, 'xiaoshuo');
+          this.applyMonsterDamage(arrowTarget, Math.round(runtime.stats.damage * SI_SHUO_ARROW_MULTIPLIER), false, 'holy', 'xiaoshuo');
+          this.spawnEffect('projectiles/arrow', arrowTarget.x, arrowTarget.y, 0xfff3aa, 2.2);
+          useGameStore.getState().recordSynergy('si-shuo');
+          this.spawnDamageNumber(healer.x, healer.y - 68, '⚡ 司硕连携 · 圣箭齐发！', '#fde68a');
+        }
+      }
       return;
     }
     const targets = skill.targetMode === 'all-enemies' ? this.monsters.filter((entry) => entry.alive) : skill.targetMode === 'area-enemy' ? this.monsters.filter((entry) => entry.alive && Math.hypot(entry.x - target.x, entry.y - target.y) <= (skill.radius ?? 90)) : [target];
@@ -313,7 +327,14 @@ export class BattleScene extends Phaser.Scene {
     this.spawnEffect(skill.effectId, target.x, target.y, getElementTint(skill.element));
     this.skillCasts[heroId] += 1;
     if (hasUnique(equipment, 'tri-element-cube') && this.skillCasts[heroId] % 3 === 0) { for (const element of ['ice', 'fire', 'lightning'] as const) { this.spawnEffect(element === 'ice' ? 'ice/frost-nova' : element === 'fire' ? 'fire/flame-pillar' : 'lightning/thunder-strike', WORLD_WIDTH / 2, WORLD_HEIGHT / 2, getElementTint(element), 3.6); this.monsters.filter((monster) => monster.alive).forEach((monster) => this.applyMonsterDamage(monster, runtime.stats.damage, false, element, heroId)); } }
-    if (heroId === 'yanxiong') { this.spawnShockwave(target.x, target.y, 0xd8a453); if (skill.id === 'taunt') { const bear = this.heroes[0]; if (bear) this.grantHeroBuff('yanxiong', 'bear-taunt', pieces >= 4 ? '减伤 60%' : '嘲讽减伤', '#fbbf24', 5000, bear.x, bear.y); } }
+    if (heroId === 'yanxiong') { this.spawnShockwave(target.x, target.y, 0xd8a453); if (skill.id === 'taunt' || skill.id === 'earthquake') { this.bearPengActivatedAt = this.time.now; } if (skill.id === 'taunt') { const bear = this.heroes[0]; if (bear) this.grantHeroBuff('yanxiong', 'bear-taunt', pieces >= 4 ? '减伤 60%' : '嘲讽减伤', '#fbbf24', 5000, bear.x, bear.y); } }
+    if (heroId === 'laopeng' && (skill.targetMode === 'area-enemy' || skill.targetMode === 'all-enemies') && isBearPengWindowActive(this.bearPengActivatedAt, this.time.now)) {
+      useGameStore.getState().recordSynergy('bear-peng');
+      const mage = this.heroes.find((actor) => actor.heroId === 'laopeng');
+      if (mage) this.spawnDamageNumber(mage.x, mage.y - 72, '⚡ 熊彭联动 · 震荡爆燃！', '#fb923c');
+      targets.forEach((entry) => { if (entry.alive) this.applyMonsterDamage(entry, Math.round(runtime.stats.damage * skill.coefficient * BEAR_PENG_DAMAGE_BONUS), false, 'fire', 'laopeng'); });
+      this.spawnEffect('fire/flame-pillar', target.x, target.y, 0xff8a32, 2.8);
+    }
     if (heroId === 'laosi' && skill.id === 'shadow-turret') this.spawnTurret(heroId, target.x - 40, target.y - 20);
     if (heroId === 'wangmengxin' && skill.id === 'summon-slime') this.spawnSlime(heroId, 0, hasUnique(equipment, 'rookie-cheatsheet') && Math.random() < .35);
     if (tree.mimic > 0 && heroId === 'wangmengxin' && skill.id === 'mimic-bolt') { const victim = this.monsters.find((monster) => monster.alive); if (victim) this.applyMonsterDamage(victim, Math.round(runtime.stats.damage * tree.mimic), false, skill.element, heroId); }
@@ -356,6 +377,23 @@ export class BattleScene extends Phaser.Scene {
     if (heroId === 'xiaoshuo') for (const monster of this.monsters.filter((entry) => entry.alive)) this.spawnEffect('holy/smite', monster.x, monster.y, 0xfff3aa, 3.4);
     if (heroId === 'wangmengxin') for (let index = 0; index < 3; index += 1) this.spawnSlime(heroId, index * 32);
     if (heroId === 'wangmengxin') for (const other of HEROES.filter((entry) => entry.id !== heroId)) { this.spawnEffect(other.skills[3].effectId, 400 + Math.random() * 300, 260 + Math.random() * 120, getElementTint(other.element), 0.65); this.addCombatLog('system', '萌新镜像同步释放：' + other.skills[3].name); }
+    if (heroId !== 'wangmengxin') {
+      const next = nextRookieSynergyStacks(this.rookieBrotherStacks);
+      this.rookieBrotherStacks = next.stacks;
+      const rookieActor = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
+      if (next.triggered && rookieActor) {
+        useGameStore.getState().recordSynergy('brothers-rookie');
+        const rookieStats = useGameStore.getState().party.wangmengxin.stats;
+        this.spawnDamageNumber(rookieActor.x, rookieActor.y - 76, '⚡ 大哥带飞 · 萌新觉醒！', '#86efac');
+        this.addCombatLog('damage', '⚡ 大哥带飞叠满 4 层，王萌新免费触发镜像轰炸！');
+        this.monsters.filter((m) => m.alive).forEach((m) => {
+          this.applyMonsterDamage(m, Math.round(rookieStats.damage * ROOKIE_BOMBARDMENT_MULTIPLIER), true, 'nature', 'wangmengxin');
+          this.spawnEffect('explosions/firework-burst', m.x, m.y, 0x86efac, 2.8);
+        });
+      } else if (rookieActor) {
+        this.grantHeroBuff('wangmengxin', 'brothers-carry', `大哥带飞 ${next.stacks}/4`, '#86efac', 12000, rookieActor.x, rookieActor.y);
+      }
+    }
   }
 
   private showSkillCallout(heroId: HeroId, skill: SkillDef, ultimate: boolean): void {
@@ -509,7 +547,13 @@ export class BattleScene extends Phaser.Scene {
     if (sourceHeroId) { useGameStore.getState().recordCombat(sourceHeroId, 'damage', amount); const source = useGameStore.getState().party[sourceHeroId]; if (source.stats.healReduction > 0) monster.grievousWounds = Math.max(monster.grievousWounds, source.stats.healReduction); }
     this.drawMonsterBar(monster);
     this.spawnDamageNumber(monster.x, monster.y - 48, String(amount), critical ? '#ffe66d' : (elementColors[element] ?? '#ffffff'));
-    if (critical) this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d);
+    if (critical) {
+      this.spawnEffect('impacts/crit-hit', monster.x, monster.y, 0xffe66d);
+      if (sourceHeroId === 'laosi') {
+        const priest = useGameStore.getState().party.xiaoshuo;
+        if (priest.alive) useGameStore.getState().updateHero('xiaoshuo', { ultimateEnergy: Math.min(100, priest.ultimateEnergy + SI_SHUO_CRIT_ENERGY) });
+      }
+    }
     if (monster.hp > 0) return;
     monster.alive = false;
     monster.sprite.setTint(0x4b5268).setAlpha(0.45);
