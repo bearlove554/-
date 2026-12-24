@@ -80,7 +80,7 @@ export const salvageItem = (item: EquipmentItem): SalvageResult => {
 };
 
 export const autoSalvage = (items: EquipmentItem[]): AutoSalvageResult => {
-  const salvaged = items.filter((item) => item.rarity === 'common' || item.rarity === 'magic' || item.rarity === 'rare');
+  const salvaged = items.filter((item) => !item.locked && (item.rarity === 'common' || item.rarity === 'magic' || item.rarity === 'rare'));
   return salvaged.reduce<AutoSalvageResult>((total, item) => { const result = salvageItem(item); return { kept: total.kept, salvaged: total.salvaged, gold: total.gold + result.gold, materials: { reusableParts: total.materials.reusableParts + result.materials.reusableParts, arcaneDust: total.materials.arcaneDust + result.materials.arcaneDust, forgottenSouls: total.materials.forgottenSouls + result.materials.forgottenSouls } }; }, { kept: items.filter((item) => !salvaged.includes(item)), salvaged, gold: 0, materials: { reusableParts: 0, arcaneDust: 0, forgottenSouls: 0 } });
 };
 

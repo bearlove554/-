@@ -242,6 +242,7 @@ export interface EquipmentItem {
   uniqueId?: string;
   enchantedAffixIndex?: number;
   enhanceLevel?: number;
+  locked?: boolean;
   ancient?: boolean;
   primal?: boolean;
   beam?: 'none' | 'legendary' | 'set' | 'primal' | 'unique';
@@ -271,6 +272,7 @@ export interface IdleConfig {
   autoEquipOnClear: boolean;
   autoRetreatOnDefeat: boolean;
   fastSettlement: boolean;
+  autoSkillOnLevelUp: boolean;
 }
 
 export interface IdleSessionStats {
@@ -310,6 +312,7 @@ export interface SaveData {
   cubeExtractedIds?: string[];
   cubeActive?: CubeActive;
   idleConfig?: IdleConfig;
+  tormentLevel?: number;
 }
 
 export type CubeSlot = 'weapon' | 'armor' | 'jewelry';

@@ -4,6 +4,7 @@ import { useGameStore } from '@/store/gameStore';
 import { setAudioOptions } from '@/engine/audio';
 import { UNIQUE_BY_ID } from '@/data/uniques';
 import { aggregateBlessings, BLESSING_BY_ID, getStreakMultipliers, SHRINE_DEFS } from '@/data/roguelike';
+import { getTormentTier, TORMENT_TIERS } from '@/data/torment';
 import type { CloudStatus } from '@/engine/cloudSave';
 
 export function StageHeader(): ReactElement {
@@ -29,6 +30,7 @@ export function StageHeader(): ReactElement {
           : '☁ 云存档 / 排行';
 
   const streak = getStreakMultipliers(state.winStreak);
+  const torment = getTormentTier(state.tormentLevel);
   const shrineLeftSec = state.activeShrine ? Math.max(0, Math.ceil((state.activeShrine.expiresAt - now) / 1000)) : 0;
   const shrineActive = state.activeShrine && shrineLeftSec > 0 ? SHRINE_DEFS[state.activeShrine.type] : undefined;
   const agg = aggregateBlessings(state.activeBlessings);
@@ -110,6 +112,21 @@ export function StageHeader(): ReactElement {
           </div>
         </div>
       )}
+
+      <select
+        value={state.tormentLevel}
+        disabled={state.inRift}
+        onChange={(event) => state.setTormentLevel(Number(event.target.value))}
+        className="rounded-md border border-rose-400/40 bg-[#18101c] px-2 py-1.5 text-xs font-bold outline-none transition hover:border-rose-300/70 focus:border-rose-300"
+        style={{ color: torment.color }}
+        title={`当前难度：${torment.name}（怪物血×${torment.enemyHpMultiplier} / 掉宝×${torment.lootMultiplier} / 金币经验×${torment.goldXpMultiplier}）`}
+      >
+        {TORMENT_TIERS.map((tier) => (
+          <option key={tier.level} value={tier.level}>
+            {tier.level === 0 ? '难度：普通' : `🔥 ${tier.shortName} (掉宝×${tier.lootMultiplier})`}
+          </option>
+        ))}
+      </select>
 
       <select
         value={state.currentChapter}

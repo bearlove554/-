@@ -203,6 +203,7 @@ function EquipmentSlot({ label, slot, item }: { label: string; slot: EquipSlot; 
             <div className="text-[10px] text-zinc-500">{label}</div>
             {item ? (
               <div className="truncate text-[11px] font-bold" style={{ color: accent }}>
+                {item.locked ? '🔒 ' : ''}
                 {item.enhanceLevel ? `${item.enhanceLevel >= 10 ? '★' : ''}+${item.enhanceLevel} ` : ''}
                 {item.name}
               </div>

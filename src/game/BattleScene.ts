@@ -17,6 +17,7 @@ import { useGameStore } from '@/store/gameStore';
 import { PET_BY_ID, rollMutantPet } from '@/data/pets';
 import { BEAR_PENG_DAMAGE_BONUS, isBearPengWindowActive, nextRookieSynergyStacks, ROOKIE_BOMBARDMENT_MULTIPLIER, SI_SHUO_ARROW_MULTIPLIER, SI_SHUO_CRIT_ENERGY } from '@/data/synergies';
 import { aggregateBlessings, getStreakMultipliers, SHRINE_DEFS, type ShrineType } from '@/data/roguelike';
+import { getTormentTier } from '@/data/torment';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
@@ -244,7 +245,8 @@ export class BattleScene extends Phaser.Scene {
       const runState = useGameStore.getState();
       const streak = getStreakMultipliers(runState.winStreak);
       const blessings = aggregateBlessings(runState.activeBlessings);
-      def = { ...def, maxHp: Math.round(def.maxHp * streak.enemyHpMultiplier * blessings.enemyHpMultiplier), attack: Math.round(def.attack * streak.enemyAttackMultiplier) };
+      const torment = getTormentTier(runState.inRift ? 0 : runState.tormentLevel);
+      def = { ...def, maxHp: Math.round(def.maxHp * streak.enemyHpMultiplier * blessings.enemyHpMultiplier * torment.enemyHpMultiplier), attack: Math.round(def.attack * streak.enemyAttackMultiplier * torment.enemyAttackMultiplier) };
       const mutantPet = !def.isBoss ? rollMutantPet() : undefined;
       if (mutantPet) def = { ...def, name: '[变异宝宝] ' + mutantPet.name, isMutantPet: true, mutantPetId: mutantPet.id };
       if (def.kind === 'rift-guardian' && useGameStore.getState().inRift) { useGameStore.setState({ guardianSpawned: true }); const banner = this.add.text(WORLD_WIDTH / 2, 92, '秘境守卫降临！', { color: '#ffd166', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '30px', fontStyle: 'bold', stroke: '#391a12', strokeThickness: 7 }).setOrigin(0.5).setDepth(100); this.cameras.main.shake(600, 0.018); this.tweens.add({ targets: banner, alpha: 0, y: 66, delay: 1700, duration: 700, onComplete: () => banner.destroy() }); }
@@ -649,7 +651,8 @@ export class BattleScene extends Phaser.Scene {
       const rookie = this.heroes.find((actor) => actor.heroId === 'wangmengxin');
       if (rookie) this.grantHeroBuff('wangmengxin', 'growth-stack', `成长 +${this.growthStacks * 3}%伤`, '#86efac', 15000, rookie.x, rookie.y);
     }
-    const xpAward = monster.def.isBoss ? 120 : 24;
+    const torment = getTormentTier(useGameStore.getState().inRift ? 0 : useGameStore.getState().tormentLevel);
+    const xpAward = Math.round((monster.def.isBoss ? 120 : 24) * torment.goldXpMultiplier);
     this.runXp += xpAward;
     useGameStore.getState().recordIdleKill();
     this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, xpAward));
@@ -698,7 +701,8 @@ export class BattleScene extends Phaser.Scene {
     const stage = this.currentStage(); const state = useGameStore.getState();
     const streak = getStreakMultipliers(state.winStreak);
     const blessings = aggregateBlessings(state.activeBlessings);
-    const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1) * streak.goldMultiplier * blessings.lootMultiplier);
+    const torment = getTormentTier(state.inRift ? 0 : state.tormentLevel);
+    const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1) * streak.goldMultiplier * blessings.lootMultiplier * torment.goldXpMultiplier);
     const rewardSouls = Math.round(stage.rewardSouls * (stage.materialsMultiplier ?? 1));
     state.addGold(rewardGold); state.addSouls(rewardSouls);
     state.recordIdleStageClear();
@@ -751,14 +755,16 @@ export class BattleScene extends Phaser.Scene {
 
   private spawnLoot(x: number, y: number, kind: MonsterDef['kind']): void {
     const stage = this.currentStage();
-    if (kind === 'normal' && Math.random() > 0.22) return;
+    const torment = getTormentTier(useGameStore.getState().inRift ? 0 : useGameStore.getState().tormentLevel);
+    const baseNormalDropChance = Math.min(0.65, 0.22 * torment.lootMultiplier);
+    if (kind === 'normal' && Math.random() > baseNormalDropChance) return;
     if (kind !== 'boss' && kind !== 'rift-guardian' && kind !== 'elite' && kind !== 'champion' && kind !== 'normal') return;
-    if (kind === 'champion' && Math.random() > 0.75) return;
+    if (kind === 'champion' && Math.random() > Math.min(0.95, 0.75 * torment.lootMultiplier)) return;
     const isBoss = kind === 'boss' || kind === 'rift-guardian';
-    const count = isBoss ? 2 + Math.floor(Math.random() * 3) : 1;
+    const count = isBoss ? 2 + Math.floor(Math.random() * 3) + (torment.level >= 3 ? 1 : 0) : 1;
     for (let index = 0; index < count; index += 1) {
       const lootStats = Object.values(useGameStore.getState().party).reduce((totals, hero) => ({ magicFind: totals.magicFind + hero.stats.magicFind, goldFind: totals.goldFind + hero.stats.goldFind }), { magicFind: 0, goldFind: 0 });
-      const rarityRoll = Math.max(0, Math.random() - this.cheatStacks / 100 - lootStats.magicFind / 10);
+      const rarityRoll = Math.max(0, Math.random() - this.cheatStacks / 100 - lootStats.magicFind / 10 - torment.legendaryBonus);
       const rarity = isBoss ? rarityRoll < 0.16 ? 'set' : rarityRoll < 0.52 ? 'legendary' : 'rare' : kind === 'elite' || kind === 'champion' ? rarityRoll < 0.18 ? 'legendary' : 'rare' : rarityRoll < 0.35 ? 'rare' : rarityRoll < 0.7 ? 'magic' : 'common';
       const uniqueId = getSpecialUniqueDrop(stage);
       const item = uniqueId ? rollEquipmentItem(stage.level, 'unique', Math.random, undefined, uniqueId) : rollEquipmentItem(stage.level, rarity, Math.random, HERO_BY_ID.yanxiong.primaryAttribute);

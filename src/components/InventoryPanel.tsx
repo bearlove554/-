@@ -14,6 +14,15 @@ const rarityNames: Record<ItemRarity, string> = {
   unique: '紫金独特',
 };
 
+const rarityRank: Record<ItemRarity, number> = {
+  common: 1,
+  magic: 2,
+  rare: 3,
+  legendary: 4,
+  set: 5,
+  unique: 6,
+};
+
 const rarityColors: Record<ItemRarity, string> = {
   common: '#e5e7eb',
   magic: '#67a7ff',
@@ -45,18 +54,29 @@ export function InventoryPanel(): ReactElement {
   const autoEquipAll = useGameStore((state) => state.autoEquipAll);
   const heroId = useGameStore((state) => state.selectedHeroId);
   const equip = useGameStore((state) => state.equipItem);
+  const toggleLock = useGameStore((state) => state.toggleLockItem);
   const salvageOne = useGameStore((state) => state.salvageOne);
   const salvageBasics = useGameStore((state) => state.salvageBasics);
   const [rarity, setRarity] = useState<ItemRarity | 'all'>('all');
   const [heroFilter, setHeroFilter] = useState<HeroId | 'all'>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'power' | 'rarity'>('recent');
 
-  const filtered = useMemo(
-    () =>
-      bag
-        .filter((item) => rarity === 'all' || item.rarity === rarity)
-        .filter((item) => heroFilter === 'all' || item.setId === HEROES.find((hero) => hero.id === heroFilter)?.setId),
-    [bag, rarity, heroFilter],
-  );
+  const filtered = useMemo(() => {
+    const list = bag
+      .filter((item) => rarity === 'all' || item.rarity === rarity)
+      .filter((item) => heroFilter === 'all' || item.setId === HEROES.find((hero) => hero.id === heroFilter)?.setId);
+    if (sortBy === 'power') return [...list].sort((a, b) => calculateItemPower(b) - calculateItemPower(a));
+    if (sortBy === 'rarity') {
+      return [...list].sort(
+        (a, b) =>
+          (b.primal ? 10 : b.ancient ? 2 : 0) +
+          rarityRank[b.rarity] -
+          ((a.primal ? 10 : a.ancient ? 2 : 0) + rarityRank[a.rarity]) ||
+          calculateItemPower(b) - calculateItemPower(a),
+      );
+    }
+    return list;
+  }, [bag, rarity, heroFilter, sortBy]);
 
   return (
     <div className="space-y-3">
@@ -85,7 +105,7 @@ export function InventoryPanel(): ReactElement {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <select
           value={rarity}
           onChange={(event) => setRarity(event.target.value as ItemRarity | 'all')}
@@ -103,12 +123,21 @@ export function InventoryPanel(): ReactElement {
           onChange={(event) => setHeroFilter(event.target.value as HeroId | 'all')}
           className="rounded-md border border-zinc-700/80 bg-[#14121f] px-2 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-amber-300/60"
         >
-          <option value="all">全部套装归属</option>
+          <option value="all">全部套装</option>
           {HEROES.map((hero) => (
             <option key={hero.id} value={hero.id}>
               {hero.name}套装
             </option>
           ))}
+        </select>
+        <select
+          value={sortBy}
+          onChange={(event) => setSortBy(event.target.value as 'recent' | 'power' | 'rarity')}
+          className="rounded-md border border-zinc-700/80 bg-[#14121f] px-2 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-amber-300/60"
+        >
+          <option value="recent">按最新掉落</option>
+          <option value="power">按战力最高</option>
+          <option value="rarity">按品质稀有</option>
         </select>
       </div>
 
@@ -124,6 +153,7 @@ export function InventoryPanel(): ReactElement {
               item={item}
               heroId={heroId}
               onEquip={() => equip(heroId, item)}
+              onToggleLock={() => toggleLock(item.id)}
               onSalvage={() => salvageOne(item)}
               compare={equipped[heroId][item.slot]}
             />
@@ -138,12 +168,14 @@ function BagItem({
   item,
   heroId,
   onEquip,
+  onToggleLock,
   onSalvage,
   compare,
 }: {
   item: EquipmentItem;
   heroId: HeroId;
   onEquip: () => void;
+  onToggleLock: () => void;
   onSalvage: () => void;
   compare?: EquipmentItem;
 }): ReactElement {
@@ -188,9 +220,25 @@ function BagItem({
             给{HERO_BY_ID[heroId].name}
           </button>
           <button
+            onClick={onToggleLock}
+            className={
+              'rounded px-1.5 py-1 text-[10px] transition ' +
+              (item.locked ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/40' : 'bg-zinc-900 text-zinc-500 hover:text-zinc-200')
+            }
+            title={item.locked ? '已锁定保护（点击解锁）' : '点击锁定，防止误拆'}
+          >
+            {item.locked ? '🔒' : '🔓'}
+          </button>
+          <button
             onClick={onSalvage}
-            className="rounded bg-zinc-900 px-1.5 py-1 text-[10px] text-zinc-400 transition hover:bg-rose-950/70 hover:text-rose-200"
-            title="分解此装备"
+            disabled={Boolean(item.locked)}
+            className={
+              'rounded px-1.5 py-1 text-[10px] transition ' +
+              (item.locked
+                ? 'cursor-not-allowed bg-zinc-950 text-zinc-700'
+                : 'bg-zinc-900 text-zinc-400 hover:bg-rose-950/70 hover:text-rose-200')
+            }
+            title={item.locked ? '装备已锁定，无法分解' : '分解此装备'}
           >
             分
           </button>

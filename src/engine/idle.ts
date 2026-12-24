@@ -5,6 +5,7 @@ export const DEFAULT_IDLE_CONFIG: IdleConfig = {
   autoEquipOnClear: false,
   autoRetreatOnDefeat: true,
   fastSettlement: false,
+  autoSkillOnLevelUp: true,
 };
 
 export const createIdleSessionStats = (now = Date.now()): IdleSessionStats => ({
@@ -38,7 +39,7 @@ const ITEM_SALVAGE_TIER: Partial<Record<EquipmentItem['rarity'], number>> = {
  * Never auto-salvages legendary, set, unique, ancient, or primal gear.
  */
 export const shouldAutoSalvage = (item: EquipmentItem, filter: AutoSalvageFilter): boolean => {
-  if (filter === 'off') return false;
+  if (filter === 'off' || item.locked) return false;
   if (item.primal || item.ancient || item.quality === 'ancient' || item.quality === 'primal') return false;
   if (item.rarity === 'legendary' || item.rarity === 'set' || item.rarity === 'unique') return false;
   const tier = ITEM_SALVAGE_TIER[item.rarity];

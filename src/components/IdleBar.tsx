@@ -74,6 +74,20 @@ export function IdleBar(): ReactElement {
 
         <button
           type="button"
+          onClick={() => setIdleConfig({ autoSkillOnLevelUp: !idleConfig.autoSkillOnLevelUp })}
+          className={
+            'rounded border px-2 py-0.5 font-bold transition ' +
+            (idleConfig.autoSkillOnLevelUp
+              ? 'border-purple-400/60 bg-purple-500/15 text-purple-200'
+              : 'border-zinc-700/80 bg-[#151320] text-zinc-400 hover:text-zinc-200')
+          }
+          title="英雄升级时自动按推荐路线加满技能树，挂机自动解锁大招"
+        >
+          自动加点 {idleConfig.autoSkillOnLevelUp ? '开' : '关'}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setIdleConfig({ autoEquipOnClear: !idleConfig.autoEquipOnClear })}
           className={
             'rounded border px-2 py-0.5 font-bold transition ' +
