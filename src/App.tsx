@@ -19,6 +19,7 @@ import { UltimateCutIn } from '@/components/UltimateCutIn';
 import { DefeatBanner } from '@/components/DefeatBanner';
 import { MilestoneBar } from '@/components/MilestoneBar';
 import { BossHpBar } from '@/components/BossHpBar';
+import { IdleBar } from '@/components/IdleBar';
 import { saveToStorage, parseSave } from '@/engine/save';
 import { setAudioOptions } from '@/engine/audio';
 import { calculateItemPower } from '@/engine/stats';
@@ -49,7 +50,7 @@ export default function App(): ReactElement {
   const equipped = useGameStore((state) => state.equipped);
   const castAllReadyUltimates = useGameStore((state) => state.castAllReadyUltimates);
   const offlineSummary = useGameStore((state) => state.offlineSummary);
-  const dismissOfflineSummary = useGameStore((state) => state.dismissOfflineSummary);
+  const claimOfflineRewards = useGameStore((state) => state.claimOfflineRewards);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const readyUltCount = HEROES.filter(
@@ -122,6 +123,7 @@ export default function App(): ReactElement {
   return (
     <div className="flex min-h-full flex-col bg-[#08070d] text-zinc-100 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <StageHeader />
+      <IdleBar />
       <CloudSaveModal />
       <LootToastStack />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-2.5 lg:grid-cols-[minmax(0,1fr)_376px] lg:p-3">
@@ -220,17 +222,16 @@ export default function App(): ReactElement {
           <div className="w-full max-w-sm rounded-xl border border-amber-300/35 bg-[#12101c] p-5 shadow-2xl">
             <div className="text-lg font-black text-amber-100">离线远征结算</div>
             <p className="mt-3 text-sm text-zinc-300">
-              离线 {Math.floor(offlineSummary.elapsedMs / 3600000)} 小时，获得 {offlineSummary.gold} 金币与 {offlineSummary.xp} 经验。
+              离线 {Math.floor(offlineSummary.elapsedMs / 3600000)} 小时 {Math.floor((offlineSummary.elapsedMs % 3600000) / 60000)} 分钟，获得{' '}
+              <b className="text-amber-300">{offlineSummary.gold.toLocaleString()}</b> 金币、
+              <b className="text-emerald-300">{offlineSummary.xp.toLocaleString()}</b> 经验
+              {offlineSummary.lootCount > 0 ? <> 与 <b className="text-purple-300">{offlineSummary.lootCount} 件</b> 高阶战利品</> : null}。
             </p>
             <button
-              onClick={() => {
-                useGameStore.getState().addGold(offlineSummary.gold);
-                useGameStore.getState().partyOrder.forEach((heroId) => useGameStore.getState().gainXp(heroId, offlineSummary.xp));
-                dismissOfflineSummary();
-              }}
+              onClick={() => claimOfflineRewards()}
               className="mt-4 w-full rounded-md bg-amber-300 px-3 py-2 text-sm font-bold text-zinc-950 transition hover:bg-amber-200"
             >
-              领取收益
+              一键领取离线收益
             </button>
           </div>
         </div>

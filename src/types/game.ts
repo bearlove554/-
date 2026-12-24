@@ -263,7 +263,28 @@ export interface LootToast {
 }
 
 export type GamePanel = 'heroes' | 'inventory' | 'mystic' | 'merchant' | 'pets' | 'sets' | 'codex' | 'skills';
-export type GameSpeed = 1 | 2;
+export type GameSpeed = 1 | 2 | 3;
+export type AutoSalvageFilter = 'off' | 'common' | 'magic' | 'rare';
+
+export interface IdleConfig {
+  autoSalvage: AutoSalvageFilter;
+  autoEquipOnClear: boolean;
+  autoRetreatOnDefeat: boolean;
+  fastSettlement: boolean;
+}
+
+export interface IdleSessionStats {
+  startedAt: number;
+  kills: number;
+  stagesCleared: number;
+  goldEarned: number;
+  xpEarned: number;
+  autoSalvagedCount: number;
+  legendaryDrops: number;
+  setDrops: number;
+  uniqueDrops: number;
+  primalDrops: number;
+}
 
 export interface SaveData {
   version: number;
@@ -288,6 +309,7 @@ export interface SaveData {
   claimedMilestones?: string[];
   cubeExtractedIds?: string[];
   cubeActive?: CubeActive;
+  idleConfig?: IdleConfig;
 }
 
 export type CubeSlot = 'weapon' | 'armor' | 'jewelry';

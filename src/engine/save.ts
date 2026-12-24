@@ -4,7 +4,7 @@ import type { SaveData } from '@/types/game';
 
 export const SAVE_KEY = 'five-heroes-diablo-save';
 export const OFFLINE_CAP_MS = 8 * 60 * 60 * 1000;
-export interface OfflineSummary { elapsedMs: number; gold: number; xp: number; }
+export interface OfflineSummary { elapsedMs: number; gold: number; xp: number; lootCount: number; }
 
 export const serializeSave = (save: SaveData): string => JSON.stringify({ ...save, version: 3 });
 export const parseSave = (value: string): SaveData => {
@@ -18,7 +18,8 @@ export const parseSave = (value: string): SaveData => {
 export const calculateOfflineSummary = (savedAt: number, now = Date.now()): OfflineSummary => {
   const elapsedMs = Math.min(OFFLINE_CAP_MS, Math.max(0, now - savedAt));
   const minutes = Math.floor(elapsedMs / 60_000);
-  return { elapsedMs, gold: minutes * 8, xp: minutes * 12 };
+  const lootCount = minutes < 15 ? 0 : Math.min(6, Math.max(1, Math.floor(minutes / 30)));
+  return { elapsedMs, gold: minutes * 8, xp: minutes * 12, lootCount };
 };
 export const saveToStorage = (save: SaveData, storage: Pick<Storage, 'setItem'> = localStorage): void => storage.setItem(SAVE_KEY, serializeSave(save));
 export const loadFromStorage = (storage: Pick<Storage, 'getItem'> = localStorage): SaveData | undefined => {

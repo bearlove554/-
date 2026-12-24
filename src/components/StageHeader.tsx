@@ -254,6 +254,13 @@ export function StageHeader(): ReactElement {
         >
           2x
         </button>
+        <button
+          onClick={() => state.setGameSpeed(3)}
+          className={'rounded px-2 py-1 text-xs font-bold transition ' + (state.gameSpeed === 3 ? 'bg-rose-500/30 text-rose-100' : 'text-zinc-500 hover:text-zinc-200')}
+          title="3倍速极速挂机刷图"
+        >
+          3x
+        </button>
       </div>
 
       <div className="flex items-center gap-3 rounded-md border border-amber-300/15 bg-[#12101a] px-3 py-1.5 text-xs font-semibold shadow-[inset_0_1px_0_rgba(255,215,130,0.06)]">

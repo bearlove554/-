@@ -651,6 +651,7 @@ export class BattleScene extends Phaser.Scene {
     }
     const xpAward = monster.def.isBoss ? 120 : 24;
     this.runXp += xpAward;
+    useGameStore.getState().recordIdleKill();
     this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, xpAward));
     if (monster.isGoblin) {
       this.spawnEffect('explosions/firework-burst', monster.x, monster.y, 0xfbbf24, 3.6);
@@ -700,7 +701,10 @@ export class BattleScene extends Phaser.Scene {
     const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1) * streak.goldMultiplier * blessings.lootMultiplier);
     const rewardSouls = Math.round(stage.rewardSouls * (stage.materialsMultiplier ?? 1));
     state.addGold(rewardGold); state.addSouls(rewardSouls);
+    state.recordIdleStageClear();
     state.incrementWinStreak();
+    if (state.idleConfig.autoEquipOnClear) state.autoEquipAll();
+    const settlementMs = state.idleConfig.fastSettlement ? 2000 : state.gameSpeed === 3 ? 3500 : 6000;
     if (typeof localStorage !== 'undefined') saveToStorage(useGameStore.getState().exportSave());
     state.setRiftProgress(100);
     playSound('level');
@@ -715,7 +719,7 @@ export class BattleScene extends Phaser.Scene {
       this.pendingVictoryAction = 'next-rift';
       nextLabel = `即将深入：大秘境 第 ${nextFloor} 层`;
       this.awaitingVictoryContinue = true;
-      useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: true, riftFloor: clearedFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 6500, paused: false });
+      useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: true, riftFloor: clearedFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: settlementMs, paused: false });
       return;
     }
     const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id);
@@ -728,7 +732,7 @@ export class BattleScene extends Phaser.Scene {
       nextLabel = `即将继续刷图：${stage.name}`;
     }
     this.awaitingVictoryContinue = true;
-    useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: false, riftFloor: state.riftFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 6500, paused: false });
+    useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: false, riftFloor: state.riftFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: settlementMs, paused: false });
   }
 
   private proceedAfterVictory(): void {
@@ -759,18 +763,22 @@ export class BattleScene extends Phaser.Scene {
       const uniqueId = getSpecialUniqueDrop(stage);
       const item = uniqueId ? rollEquipmentItem(stage.level, 'unique', Math.random, undefined, uniqueId) : rollEquipmentItem(stage.level, rarity, Math.random, HERO_BY_ID.yanxiong.primaryAttribute);
       const dropX = x + (index - (count - 1) / 2) * 32;
-      useGameStore.getState().addItem(item);
-      this.runItems.push(item);
+      const dropOutcome = useGameStore.getState().receiveDropItem(item);
       const droppedGold = Math.round((8 + stage.level * 3) * (stage.goldMultiplier ?? 1) * (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed')) ? 1.8 : 1) * (1 + lootStats.goldFind));
-      this.runGold += droppedGold;
+      this.runGold += droppedGold + dropOutcome.salvagedGold;
       useGameStore.getState().addGold(droppedGold);
       if (Object.values(useGameStore.getState().equipped).some((slots) => Object.values(slots).some((gear) => gear?.uniqueId === 'goblin-greed'))) this.heroes.forEach((hero) => { const current = useGameStore.getState().party[hero.heroId]; const healed = Math.round(current.maxHp * .08); useGameStore.getState().updateHero(hero.heroId, { hp: Math.min(current.maxHp, current.hp + healed) }); useGameStore.getState().recordCombat(hero.heroId, 'healing', healed); });
-      if (item.rarity === 'rare' || item.rarity === 'legendary' || item.rarity === 'set' || item.rarity === 'unique' || item.primal) {
-        useGameStore.getState().addLootToast(item);
-        playSound('drop');
+      if (dropOutcome.kept) {
+        this.runItems.push(item);
+        if (item.rarity === 'rare' || item.rarity === 'legendary' || item.rarity === 'set' || item.rarity === 'unique' || item.primal) {
+          useGameStore.getState().addLootToast(item);
+          playSound('drop');
+        }
+        this.createGroundLoot(item.name, item.rarity, item.quality, dropX, y);
+        this.addCombatLog('loot', `${item.name} 已进入背包。`);
+      } else {
+        this.spawnDamageNumber(dropX, y - 28, `♻ 分解 +${dropOutcome.salvagedGold}金`, '#a1a1aa');
       }
-      this.createGroundLoot(item.name, item.rarity, item.quality, dropX, y);
-      this.addCombatLog('loot', `${item.name} 已进入背包。`);
     }
   }
 
@@ -885,12 +893,17 @@ export class BattleScene extends Phaser.Scene {
     const hint = this.add.text(0, 26, '点击激活', { color: '#fef3c7', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', backgroundColor: '#100c18cc', padding: { x: 5, y: 2 } }).setOrigin(0.5);
     const container = this.add.container(x, y, [pillar, title, hint]).setDepth(36).setSize(68, 78).setInteractive({ useHandCursor: true });
     this.tweens.add({ targets: container, y: y - 6, duration: 750, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    container.on('pointerdown', () => {
+    const activate = (): void => {
+      if (!container.scene) return;
       useGameStore.getState().activateShrine(type);
       this.spawnEffect(type === 'conduit' ? 'lightning/lightning-strike' : 'holy/sunburst', x, y, def.tint, 3.2);
       this.spawnDamageNumber(x, y - 44, `▲ 激活 ${def.name}！`, def.color);
       container.destroy();
-      this.shrineContainer = undefined;
+      if (this.shrineContainer === container) this.shrineContainer = undefined;
+    };
+    container.on('pointerdown', activate);
+    this.time.delayedCall(4500, () => {
+      if (container.scene && this.shrineContainer === container) activate();
     });
     this.shrineContainer = container;
   }
