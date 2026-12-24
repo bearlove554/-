@@ -5,6 +5,7 @@ import { getActiveSetBonuses, getEffectiveSetPieceCount } from '@/engine/stats';
 import { useGameStore } from '@/store/gameStore';
 import { ItemTooltipTrigger } from '@/components/Tooltip';
 import { GEM_DEFS } from '@/data/gems';
+import { getHeroVfxGrowth } from '@/engine/vfx/vfxGrowth';
 import type { AutoSkillStrategy, EquipmentItem, EquipSlot, HeroId, ItemRarity } from '@/types/game';
 
 const slots: Array<[EquipSlot, string]> = [
@@ -51,6 +52,7 @@ export function HeroDetailPanel({ heroId }: { heroId: HeroId }): ReactElement {
   const set = SET_BY_ID[hero.setId];
   const count = getEffectiveSetPieceCount(items, hero.setId);
   const active = getActiveSetBonuses(items, hero.setId);
+  const vfxGrowth = getHeroVfxGrowth(runtime.level, count);
 
   return (
     <div className="space-y-3">
@@ -70,6 +72,15 @@ export function HeroDetailPanel({ heroId }: { heroId: HeroId }): ReactElement {
                 </div>
                 <div className="text-[11px] text-zinc-400">
                   {hero.title} · {roleLabels[hero.role] ?? hero.role} · Lv.{runtime.level}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                  <span
+                    className="rounded px-1.5 py-0.5 font-bold ring-1 ring-white/10"
+                    style={{ color: vfxGrowth.badgeColor, backgroundColor: `${vfxGrowth.badgeColor}18` }}
+                    title={vfxGrowth.nextHint}
+                  >
+                    特效阶位：{vfxGrowth.label}
+                  </span>
                 </div>
               </div>
             </div>
