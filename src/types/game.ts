@@ -243,6 +243,7 @@ export interface EquipmentItem {
   enchantedAffixIndex?: number;
   enhanceLevel?: number;
   locked?: boolean;
+  gem?: { type: 'ruby' | 'emerald' | 'amethyst' | 'diamond'; tier: number };
   ancient?: boolean;
   primal?: boolean;
   beam?: 'none' | 'legendary' | 'set' | 'primal' | 'unique';
@@ -313,6 +314,9 @@ export interface SaveData {
   cubeActive?: CubeActive;
   idleConfig?: IdleConfig;
   tormentLevel?: number;
+  gems?: Record<string, number>;
+  codexIds?: string[];
+  bountiesCompleted?: number;
 }
 
 export type CubeSlot = 'weapon' | 'armor' | 'jewelry';

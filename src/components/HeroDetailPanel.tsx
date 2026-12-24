@@ -4,6 +4,7 @@ import { SET_BY_ID } from '@/data/sets';
 import { getActiveSetBonuses, getEffectiveSetPieceCount } from '@/engine/stats';
 import { useGameStore } from '@/store/gameStore';
 import { ItemTooltipTrigger } from '@/components/Tooltip';
+import { GEM_DEFS } from '@/data/gems';
 import type { AutoSkillStrategy, EquipmentItem, EquipSlot, HeroId, ItemRarity } from '@/types/game';
 
 const slots: Array<[EquipSlot, string]> = [
@@ -204,6 +205,7 @@ function EquipmentSlot({ label, slot, item }: { label: string; slot: EquipSlot; 
             {item ? (
               <div className="truncate text-[11px] font-bold" style={{ color: accent }}>
                 {item.locked ? '🔒 ' : ''}
+                {item.gem ? `${GEM_DEFS[item.gem.type].icon} ` : ''}
                 {item.enhanceLevel ? `${item.enhanceLevel >= 10 ? '★' : ''}+${item.enhanceLevel} ` : ''}
                 {item.name}
               </div>

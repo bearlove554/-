@@ -4,6 +4,8 @@ import type { ParagonData } from '@/types/game';
 import { getSkillModifiers } from '@/data/skillTrees';
 import { getUniqueModifiers } from '@/data/uniques';
 import { buildCubeVirtualItems, getEnhanceMultiplier } from '@/engine/cubeAndForge';
+import { aggregateSocketedGems } from '@/data/gems';
+import type { CodexAura } from '@/engine/codexAura';
 
 const affixTotal = (items: EquipmentItem[], id: string): number =>
   items.reduce(
@@ -35,9 +37,11 @@ export const calculateCombatStats = (
   allocatedSkills: string[] = [],
   petAura: Partial<PetAura> = {},
   cubeActive?: CubeActive,
+  codexAura?: Partial<CodexAura>,
 ): CombatStats => {
   const safeLevel = Math.max(1, Math.floor(level));
   const combinedWithCube = cubeActive ? [...equipment, ...buildCubeVirtualItems(cubeActive)] : equipment;
+  const gemBonus = aggregateSocketedGems(equipment.map((item) => item.gem));
   const setBonuses = suppliedBonuses.length > 0 ? suppliedBonuses : getActiveSetBonuses(equipment, hero.setId, cubeActive);
   const points = safeLevel >= 70 ? paragon?.allocations : undefined;
   const strength = hero.baseStats.strength + hero.growth.strength * (safeLevel - 1) + affixTotal(equipment, 'strength') + (hero.primaryAttribute === 'strength' ? (points?.primary ?? 0) * 5 : 0);
@@ -55,9 +59,9 @@ export const calculateCombatStats = (
     if (value > 0) elementalBonus[element] = value / 100;
   }
   const effectivePieces = getEffectiveSetPieceCount(equipment, hero.setId, cubeActive);
-  const critChance = Math.min(0.95, 0.05 + affixTotal(equipment, 'crit-chance') / 100 + modifiers.crit + (hero.id === 'laosi' && effectivePieces >= 2 ? 0.25 : 0) + (points?.crit ?? 0) * 0.005);
-  const critDamage = 1.5 + affixTotal(equipment, 'crit-damage') / 100 + (petAura.critDamage ?? 0);
-  const maxHp = Math.round(260 + vitality * 18 + affixTotal(equipment, 'max-hp'));
+  const critChance = Math.min(0.95, 0.05 + affixTotal(equipment, 'crit-chance') / 100 + modifiers.crit + (hero.id === 'laosi' && effectivePieces >= 2 ? 0.25 : 0) + (points?.crit ?? 0) * 0.005 + (codexAura?.critChanceBonus ?? 0));
+  const critDamage = 1.5 + affixTotal(equipment, 'crit-damage') / 100 + gemBonus.critDamagePct / 100 + (petAura.critDamage ?? 0);
+  const maxHp = Math.round(260 + vitality * 18 + affixTotal(equipment, 'max-hp') + gemBonus.maxHp);
   const maxMp = Math.round(110 + intelligence * 7 + affixTotal(equipment, 'max-mp'));
   const extraHits = Math.floor(affixTotal(equipment, 'extra-hits'));
   const extraHitChance = Math.min(0.95, (petAura.extraHitChance ?? 0));
@@ -65,10 +69,10 @@ export const calculateCombatStats = (
   const healReduction = Math.min(0.9, affixTotal(equipment, 'heal-reduction') / 100 + (petAura.healReduction ?? 0));
   const triumphHeal = Math.min(1, affixTotal(equipment, 'triumph-heal') / 100 + (petAura.triumphHeal ?? 0));
   const aggroBonus = Math.min(1, affixTotal(equipment, 'aggro-bonus') / 100);
-  const magicFind = Math.max(0, affixTotal(equipment, 'magic-find') / 100 + (petAura.magicFind ?? 0) / 100);
-  const goldFind = Math.max(0, affixTotal(equipment, 'gold-find') / 100 + (petAura.goldFind ?? 0) / 100);
-  const damage = Math.round((primary * 3.2 + strength * 0.35 + dexterity * 0.25 + intelligence * 0.25 + affixTotal(equipment, 'damage-flat')) * (1 + affixTotal(equipment, 'damage-percent') / 100 + affixTotal(equipment, 'skill-damage') / 100 + modifiers.damage) * setDamageMultiplier * unique.damageMultiplier);
-  return { level: safeLevel, primaryAttribute: hero.primaryAttribute, damage, maxHp: Math.round(maxHp * (1 + modifiers.health)), maxMp, armor: Math.round(strength * 2.2 + affixTotal(equipment, 'armor')), allResist: Math.round(intelligence * 1.4 + affixTotal(equipment, 'all-resist') + (points?.allResist ?? 0) * 5), attackSpeed: Math.max(0.25, (0.72 + dexterity / 180 + affixTotal(equipment, 'attack-speed') / 100 + (points?.attackSpeed ?? 0) * 0.005) * setAttackSpeedMultiplier), moveSpeed: Math.max(50, 100 + dexterity * 0.35 + affixTotal(equipment, 'move-speed')), critChance, critDamage, cooldownReduction: Math.min(0.75, affixTotal(equipment, 'cooldown-reduction') / 100 + modifiers.cooldown + unique.cooldownReduction + (hero.id === 'laopeng' && effectivePieces >= 2 ? 0.12 : 0)), lifeOnHit: affixTotal(equipment, 'life-on-hit'), damageReduction: Math.min(0.85, setBonuses.reduce((sum, bonus) => sum + (bonus.damageReduction ?? 0), 0) + affixTotal(equipment, 'damage-reduction') / 100 + unique.damageReduction), elementalBonus, setDamageMultiplier, setAttackSpeedMultiplier, setPieces: effectivePieces, activeSetBonuses: setBonuses, shield: 0, paragonLevel: safeLevel >= 70 ? paragon?.level ?? 0 : 0, ultimateDamageMultiplier: unique.ultimateMultiplier, extraHits, extraHitChance, comboChance, healReduction, triumphHeal, aggroBonus, magicFind, goldFind };
+  const magicFind = Math.max(0, affixTotal(equipment, 'magic-find') / 100 + (petAura.magicFind ?? 0) / 100 + (codexAura?.magicFindBonus ?? 0));
+  const goldFind = Math.max(0, affixTotal(equipment, 'gold-find') / 100 + (petAura.goldFind ?? 0) / 100 + (codexAura?.goldFindBonus ?? 0));
+  const damage = Math.round((primary * 3.2 + strength * 0.35 + dexterity * 0.25 + intelligence * 0.25 + affixTotal(equipment, 'damage-flat') + gemBonus.damageFlat) * (1 + affixTotal(equipment, 'damage-percent') / 100 + affixTotal(equipment, 'skill-damage') / 100 + modifiers.damage + (codexAura?.damageBonus ?? 0)) * setDamageMultiplier * unique.damageMultiplier);
+  return { level: safeLevel, primaryAttribute: hero.primaryAttribute, damage, maxHp: Math.round(maxHp * (1 + modifiers.health)), maxMp, armor: Math.round(strength * 2.2 + affixTotal(equipment, 'armor')), allResist: Math.round(intelligence * 1.4 + affixTotal(equipment, 'all-resist') + gemBonus.allResist + (points?.allResist ?? 0) * 5), attackSpeed: Math.max(0.25, (0.72 + dexterity / 180 + affixTotal(equipment, 'attack-speed') / 100 + (points?.attackSpeed ?? 0) * 0.005) * setAttackSpeedMultiplier), moveSpeed: Math.max(50, 100 + dexterity * 0.35 + affixTotal(equipment, 'move-speed')), critChance, critDamage, cooldownReduction: Math.min(0.75, affixTotal(equipment, 'cooldown-reduction') / 100 + gemBonus.cooldownPct / 100 + modifiers.cooldown + unique.cooldownReduction + (hero.id === 'laopeng' && effectivePieces >= 2 ? 0.12 : 0)), lifeOnHit: affixTotal(equipment, 'life-on-hit') + gemBonus.lifeOnHit, damageReduction: Math.min(0.85, setBonuses.reduce((sum, bonus) => sum + (bonus.damageReduction ?? 0), 0) + affixTotal(equipment, 'damage-reduction') / 100 + unique.damageReduction), elementalBonus, setDamageMultiplier, setAttackSpeedMultiplier, setPieces: effectivePieces, activeSetBonuses: setBonuses, shield: 0, paragonLevel: safeLevel >= 70 ? paragon?.level ?? 0 : 0, ultimateDamageMultiplier: unique.ultimateMultiplier, extraHits, extraHitChance, comboChance, healReduction, triumphHeal, aggroBonus, magicFind, goldFind };
 };
 
 export const calculateItemPower = (item: EquipmentItem): number =>
@@ -77,7 +81,8 @@ export const calculateItemPower = (item: EquipmentItem): number =>
       (sum, affix) => sum + affix.value * (affix.id === 'damage-percent' || affix.id === 'crit-chance' || affix.id === 'crit-damage' ? 4 : 1),
       item.level * 2 +
         (item.rarity === 'unique' ? 180 : item.rarity === 'set' ? 120 : item.rarity === 'legendary' ? 100 : item.rarity === 'rare' ? 40 : 0) +
-        (item.quality === 'primal' ? 100 : item.quality === 'ancient' ? 50 : 0),
+        (item.quality === 'primal' ? 100 : item.quality === 'ancient' ? 50 : 0) +
+        (item.gem ? item.gem.tier * 45 : 0),
     ) * getEnhanceMultiplier(item.enhanceLevel),
   );
 

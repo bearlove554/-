@@ -7,9 +7,10 @@ import {
   getExtractablePower,
   resolveCubePowerMeta,
 } from '@/engine/cubeAndForge';
+import { GEM_DEFS, GEM_TYPES, gemKey, getGemDescription, getGemDisplayName, MAX_GEM_TIER } from '@/data/gems';
 import type { CubeSlot, EquipmentItem } from '@/types/game';
 
-type WorkshopTab = 'enchant' | 'cube' | 'forge';
+type WorkshopTab = 'enchant' | 'cube' | 'forge' | 'gems';
 
 const cubeSlotLabels: Record<CubeSlot, string> = {
   weapon: '武器威能槽',
@@ -34,6 +35,10 @@ export function MysticPanel(): ReactElement {
   const extractToCube = useGameStore((state) => state.extractToCube);
   const equipCubePower = useGameStore((state) => state.equipCubePower);
   const enhanceItem = useGameStore((state) => state.enhanceItem);
+  const gems = useGameStore((state) => state.gems);
+  const upgradeGem = useGameStore((state) => state.upgradeGem);
+  const socketGem = useGameStore((state) => state.socketGem);
+  const unsocketGem = useGameStore((state) => state.unsocketGem);
 
   const [itemId, setItemId] = useState(selected ?? '');
   const pool = useMemo(
@@ -51,12 +56,13 @@ export function MysticPanel(): ReactElement {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-[#12101c] p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-800 bg-[#12101c] p-1">
         {(
           [
-            ['enchant', '✨ 附魔洗词条'],
-            ['cube', '🔮 卡奈魔盒'],
-            ['forge', '⚒ 铁匠强化'],
+            ['enchant', '✨ 附魔'],
+            ['cube', '🔮 魔盒'],
+            ['forge', '⚒ 强化'],
+            ['gems', '💎 宝石'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -296,6 +302,112 @@ export function MysticPanel(): ReactElement {
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {subTab === 'gems' && (
+        <div className="space-y-3">
+          <div className="rounded-lg border border-sky-400/25 bg-sky-950/20 p-2.5 text-[11px] leading-relaxed text-sky-100/85">
+            击杀精英/首领或完成悬赏可掉落暗黑宝石。<b>3 颗同阶宝石可合成 1 颗高阶宝石</b>；每件装备可镶嵌 1 颗，随时无损拆卸替换。
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-amber-200">宝石袋 & 三合一升阶</div>
+            {GEM_TYPES.map((type) => {
+              const def = GEM_DEFS[type];
+              return (
+                <div key={type} className="rounded-lg border border-zinc-800 bg-[#12101a] p-2.5">
+                  <div className="flex items-center justify-between text-xs font-bold" style={{ color: def.color }}>
+                    <span>
+                      {def.icon} {def.name}
+                    </span>
+                    <span className="text-[10px] text-zinc-400">{def.effectLabel}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {[1, 2, 3, 4, 5].map((tier) => {
+                      const count = gems[gemKey(type, tier)] ?? 0;
+                      const canMerge = tier < MAX_GEM_TIER && count >= 3;
+                      return (
+                        <div key={tier} className="flex items-center gap-1 rounded bg-zinc-950/90 px-2 py-1 text-[10px] ring-1 ring-white/5">
+                          <span className="text-zinc-300">
+                            {tier}阶 ×<b className="font-mono text-amber-200">{count}</b>
+                          </span>
+                          {canMerge && (
+                            <button
+                              onClick={() => setFeedback(upgradeGem(type, tier).message)}
+                              className="rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-black text-amber-100 hover:bg-amber-400/40"
+                            >
+                              3合1↑
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-sky-200">装备镶嵌</div>
+            <select
+              value={itemId}
+              onChange={(event) => setItemId(event.target.value)}
+              className="w-full rounded-md border border-zinc-700/80 bg-[#14121f] px-2.5 py-2 text-xs text-zinc-100 outline-none focus:border-sky-300/60"
+            >
+              <option value="">选择要镶嵌宝石的装备</option>
+              {pool.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.gem ? `${GEM_DEFS[entry.gem.type].icon}[${entry.gem.tier}阶] ` : ''}
+                  {entry.name}（Lv.{entry.level}）
+                </option>
+              ))}
+            </select>
+
+            {item && (
+              <div className="rounded-lg border border-sky-400/30 bg-[#12101a] p-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-black text-amber-100">{item.name}</div>
+                  {item.gem ? (
+                    <button
+                      onClick={() => setFeedback(unsocketGem(item.id).message)}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 hover:border-rose-400/60 hover:text-rose-200"
+                    >
+                      无损拆卸
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-zinc-500">当前空槽</span>
+                  )}
+                </div>
+                {item.gem && (
+                  <div className="mt-1 text-[11px]" style={{ color: GEM_DEFS[item.gem.type].color }}>
+                    已镶嵌：{GEM_DEFS[item.gem.type].icon} {getGemDisplayName(item.gem.type, item.gem.tier)}（
+                    {getGemDescription(item.gem.type, item.gem.tier)}）
+                  </div>
+                )}
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                  {GEM_TYPES.flatMap((type) =>
+                    [5, 4, 3, 2, 1]
+                      .filter((tier) => (gems[gemKey(type, tier)] ?? 0) > 0)
+                      .slice(0, 1)
+                      .map((tier) => (
+                        <button
+                          key={`${type}-${tier}`}
+                          onClick={() => setFeedback(socketGem(item.id, type, tier).message)}
+                          className="rounded-md border border-zinc-700/80 bg-zinc-900/90 px-2 py-1.5 text-left text-[10px] transition hover:border-sky-400/60"
+                        >
+                          <div className="font-bold" style={{ color: GEM_DEFS[type].color }}>
+                            {GEM_DEFS[type].icon} 镶嵌 {getGemDisplayName(type, tier)}
+                          </div>
+                          <div className="mt-0.5 text-[9px] text-zinc-400">{getGemDescription(type, tier)}</div>
+                        </button>
+                      )),
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -18,6 +18,7 @@ import { PET_BY_ID, rollMutantPet } from '@/data/pets';
 import { BEAR_PENG_DAMAGE_BONUS, isBearPengWindowActive, nextRookieSynergyStacks, ROOKIE_BOMBARDMENT_MULTIPLIER, SI_SHUO_ARROW_MULTIPLIER, SI_SHUO_CRIT_ENERGY } from '@/data/synergies';
 import { aggregateBlessings, getStreakMultipliers, SHRINE_DEFS, type ShrineType } from '@/data/roguelike';
 import { getTormentTier } from '@/data/torment';
+import { getGemDisplayName, rollRandomGemDrop } from '@/data/gems';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
@@ -654,7 +655,13 @@ export class BattleScene extends Phaser.Scene {
     const torment = getTormentTier(useGameStore.getState().inRift ? 0 : useGameStore.getState().tormentLevel);
     const xpAward = Math.round((monster.def.isBoss ? 120 : 24) * torment.goldXpMultiplier);
     this.runXp += xpAward;
-    useGameStore.getState().recordIdleKill();
+    const isBossOrGoblin = Boolean(monster.def.isBoss || monster.isGoblin);
+    useGameStore.getState().recordIdleKill(isBossOrGoblin);
+    if (isBossOrGoblin || (monster.def.kind === 'elite' && Math.random() < 0.35)) {
+      const gem = rollRandomGemDrop(useGameStore.getState().tormentLevel);
+      useGameStore.getState().addGem(gem.type, gem.tier, 1);
+      this.spawnDamageNumber(monster.x, monster.y - 78, `💎 ${getGemDisplayName(gem.type, gem.tier)}`, '#38bdf8');
+    }
     this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, xpAward));
     if (monster.isGoblin) {
       this.spawnEffect('explosions/firework-burst', monster.x, monster.y, 0xfbbf24, 3.6);
