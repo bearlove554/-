@@ -16,11 +16,12 @@ import { AMBIENT_PRESETS, isPartyWiped, type AmbientTheme } from '@/engine/vfx/a
 import { useGameStore } from '@/store/gameStore';
 import { PET_BY_ID, rollMutantPet } from '@/data/pets';
 import { BEAR_PENG_DAMAGE_BONUS, isBearPengWindowActive, nextRookieSynergyStacks, ROOKIE_BOMBARDMENT_MULTIPLIER, SI_SHUO_ARROW_MULTIPLIER, SI_SHUO_CRIT_ENERGY } from '@/data/synergies';
+import { aggregateBlessings, getStreakMultipliers, SHRINE_DEFS, type ShrineType } from '@/data/roguelike';
 import type { EquipmentItem, HeroId, MonsterDef, SkillDef } from '@/types/game';
 
 interface HeroActor { heroId: HeroId; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; animOffsetX: number; animOffsetY: number; attackTimer: number; skillTimer: number; skillIndex: number; reviveTimer: number; }
 interface AmbientParticle { graphics: Phaser.GameObjects.Graphics; x: number; y: number; phase: number; speed: number; size: number; }
-interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; specialTimer: number; affixTimer: number; affixIndex: number; shieldUntil: number; regenTimer: number; grievousWounds: number; alive: boolean; }
+interface MonsterActor { def: MonsterDef; sprite: Phaser.GameObjects.Sprite; label: Phaser.GameObjects.Text; hpText: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics; x: number; y: number; hp: number; attackTimer: number; specialTimer: number; affixTimer: number; affixIndex: number; shieldUntil: number; regenTimer: number; grievousWounds: number; isGoblin?: boolean; escapeTimer?: number; alive: boolean; }
 
 const WORLD_WIDTH = 1120;
 const WORLD_HEIGHT = 560;
@@ -36,6 +37,10 @@ export class BattleScene extends Phaser.Scene {
   private cheatStacks = 0;
   private bearPengActivatedAt?: number;
   private rookieBrotherStacks = 0;
+  private focusedMonsterId?: string;
+  private focusReticle?: Phaser.GameObjects.Graphics;
+  private shrineContainer?: Phaser.GameObjects.Container;
+  private conduitTickTimer = 0;
   private skillCasts: Record<HeroId, number> = { yanxiong: 0, laopeng: 0, laosi: 0, xiaoshuo: 0, wangmengxin: 0 };
   private growthBadge?: Phaser.GameObjects.Text;
   private arenaTintLayer?: Phaser.GameObjects.Graphics;
@@ -88,6 +93,8 @@ export class BattleScene extends Phaser.Scene {
     if (state.inRift) { this.riftElapsed += dt; state.setRiftTimeLeft(180 - this.riftElapsed); if (this.riftElapsed >= 180) { this.addCombatLog('stage', '秘境时限已到，队伍返回营地。'); state.setRiftMode(false); } }
     this.updateHeroes(dt);
     this.updateMonsters(dt);
+    this.updateShrineConduit(dt);
+    this.updateFocusReticle();
     if (isPartyWiped(useGameStore.getState().party)) { this.beginDefeat(); this.refreshHeroHud(); return; }
     this.refreshHeroHud();
     if (!this.waveTransitioning && this.monsters.length > 0 && this.monsters.every((monster) => !monster.alive)) this.finishWave();
@@ -149,7 +156,12 @@ export class BattleScene extends Phaser.Scene {
     this.runXp = 0;
     this.runItems = [];
     this.runPets = [];
+    this.focusedMonsterId = undefined;
+    this.focusReticle?.clear();
+    this.shrineContainer?.destroy();
+    this.shrineContainer = undefined;
     useGameStore.getState().setVictorySummary(undefined);
+    this.maybeSpawnShrine();
     this.growthStacks = 0;
     this.growthBadge?.setText('成长×0');
     if (useGameStore.getState().inRift) this.riftElapsed = 0;
@@ -227,6 +239,10 @@ export class BattleScene extends Phaser.Scene {
       const base = MONSTER_BY_ID[chosenId];
       if (!base) continue;
       let def = scaleMonster(base, stage.level, useGameStore.getState().inRift ? useGameStore.getState().riftFloor : 0);
+      const runState = useGameStore.getState();
+      const streak = getStreakMultipliers(runState.winStreak);
+      const blessings = aggregateBlessings(runState.activeBlessings);
+      def = { ...def, maxHp: Math.round(def.maxHp * streak.enemyHpMultiplier * blessings.enemyHpMultiplier), attack: Math.round(def.attack * streak.enemyAttackMultiplier) };
       const mutantPet = !def.isBoss ? rollMutantPet() : undefined;
       if (mutantPet) def = { ...def, name: '[变异宝宝] ' + mutantPet.name, isMutantPet: true, mutantPetId: mutantPet.id };
       if (def.kind === 'rift-guardian' && useGameStore.getState().inRift) { useGameStore.setState({ guardianSpawned: true }); const banner = this.add.text(WORLD_WIDTH / 2, 92, '秘境守卫降临！', { color: '#ffd166', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '30px', fontStyle: 'bold', stroke: '#391a12', strokeThickness: 7 }).setOrigin(0.5).setDepth(100); this.cameras.main.shake(600, 0.018); this.tweens.add({ targets: banner, alpha: 0, y: 66, delay: 1700, duration: 700, onComplete: () => banner.destroy() }); }
@@ -243,8 +259,15 @@ export class BattleScene extends Phaser.Scene {
       const hpText = this.add.text(x, y - 35, '', { color: '#fecaca', fontSize: def.isBoss ? '11px' : '9px', fontFamily: 'Consolas, Microsoft YaHei, monospace', fontStyle: 'bold', stroke: '#100a14', strokeThickness: 3 }).setOrigin(0.5).setDepth(32);
       const bars = this.add.graphics().setDepth(31);
       this.monsters.push({ def: { ...def, id: def.id + '-' + this.waveIndex + '-' + index }, sprite, label, hpText, bars, x, y, hp: def.maxHp, attackTimer: 0.8 + index * 0.2, specialTimer: 6.5 + index * 0.45, affixTimer: 3.5 + index * 0.25, affixIndex: 0, shieldUntil: 0, regenTimer: 0, grievousWounds: 0, alive: true });
-      this.drawMonsterBar(this.monsters[this.monsters.length - 1]);
+      const addedMonster = this.monsters[this.monsters.length - 1];
+      sprite.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+        if (!addedMonster.alive) return;
+        this.focusedMonsterId = addedMonster.def.id;
+        this.spawnDamageNumber(addedMonster.x, addedMonster.y - 62, '🎯 集火目标！', '#fb7185');
+      });
+      this.drawMonsterBar(addedMonster);
     }
+    if (!isBossWave) this.maybeSpawnTreasureGoblin(stage.level);
     this.addCombatLog('stage', '第 ' + (this.waveIndex + 1) + ' 波敌人出现。');
   }
 
@@ -262,7 +285,10 @@ export class BattleScene extends Phaser.Scene {
       }
       actor.attackTimer -= dt; actor.skillTimer -= dt;
       if (actor.heroId === 'wangmengxin') this.growthBadge?.setPosition(actor.x, actor.y - 72);
-      if (actor.attackTimer <= 0 && target) { actor.attackTimer = 1 / Math.max(0.25, runtime.stats.attackSpeed); this.executeHeroAttack(actor, target); }
+      const blessings = aggregateBlessings(state.activeBlessings);
+      const shrineFrenzy = state.activeShrine?.type === 'frenzy' && state.activeShrine.expiresAt > Date.now();
+      const effectiveAS = runtime.stats.attackSpeed * (1 + blessings.attackSpeedBonus) * (shrineFrenzy ? 1.8 : 1);
+      if (actor.attackTimer <= 0 && target) { actor.attackTimer = 1 / Math.max(0.25, effectiveAS); this.executeHeroAttack(actor, target); }
       if (state.autoUlt && runtime.ultimateEnergy >= 100) useGameStore.getState().castUltimate(actor.heroId);
     });
   }
@@ -278,9 +304,11 @@ export class BattleScene extends Phaser.Scene {
     const strategy = useGameStore.getState().strategies[actor.heroId];
     const skillIndex = strategy === 'burst' ? unlocked.slice().sort((a, c) => config.skills[c].coefficient - config.skills[a].coefficient)[0] : strategy === 'support' ? this.supportSkillIndex(actor.heroId, unlocked) : unlocked[actor.skillIndex++ % unlocked.length];
     const skill = useSkill && skillIndex !== undefined ? config.skills[skillIndex] : undefined;
-    if (useSkill && skill) { playSound('magic'); actor.skillTimer = skill.cooldown * (1 - runtime.stats.cooldownReduction); this.showSkillCallout(actor.heroId, skill, false); this.executeSkill(actor.heroId, skill, target); }
-    else { const sequence = calculateAttackSequence(runtime.stats); for (let hit = 0; hit < sequence.hits; hit += 1) { this.time.delayedCall(hit * 100, () => { if (!target.alive) return; const result = calculateBasicDamage(runtime.stats, target.def, config.element); this.applyMonsterDamage(target, Math.round(result.amount * this.growthMultiplier(actor.heroId)), result.critical, config.element, actor.heroId); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); if (sequence.comboTriggered || hit > 0) this.spawnDamageNumber(target.x, target.y - 62 - hit * 8, '连击! ' + result.amount, '#ffe66d'); if (hit === sequence.hits - 1) playSound(result.critical ? 'crit' : 'melee'); }); } }
-    useGameStore.getState().updateHero(actor.heroId, { ultimateEnergy: Math.min(100, runtime.ultimateEnergy + (useSkill ? 10 : 6)), mp: Math.max(0, runtime.mp - (skill?.resourceCost ?? 0)) });
+    const blessings = aggregateBlessings(useGameStore.getState().activeBlessings);
+    const shrineFrenzy = useGameStore.getState().activeShrine?.type === 'frenzy' && (useGameStore.getState().activeShrine?.expiresAt ?? 0) > Date.now();
+    if (useSkill && skill) { playSound('magic'); actor.skillIndex += 1; actor.skillTimer = skill.cooldown * Math.max(0.2, 1 - runtime.stats.cooldownReduction - blessings.cooldownReductionBonus); this.showSkillCallout(actor.heroId, skill, false); this.executeSkill(actor.heroId, skill, target); if (blessings.skillHealPercent > 0) { this.heroes.forEach((ally) => { const cur = useGameStore.getState().party[ally.heroId]; if (!cur.alive) return; const heal = Math.round(cur.maxHp * blessings.skillHealPercent); const overflow = Math.max(0, cur.hp + heal - cur.maxHp); useGameStore.getState().updateHero(ally.heroId, { hp: Math.min(cur.maxHp, cur.hp + heal), ...(overflow > 0 ? { stats: { ...cur.stats, shield: cur.stats.shield + overflow } } : {}) }); }); } }
+    else { const boostedStats = { ...runtime.stats, critChance: Math.min(0.98, runtime.stats.critChance + blessings.critChanceBonus + (shrineFrenzy ? 0.4 : 0)), extraHits: runtime.stats.extraHits + blessings.extraHits }; const sequence = calculateAttackSequence(boostedStats); for (let hit = 0; hit < sequence.hits; hit += 1) { this.time.delayedCall(hit * 100, () => { if (!target.alive) return; const result = calculateBasicDamage(boostedStats, target.def, config.element); this.applyMonsterDamage(target, Math.round(result.amount * this.growthMultiplier(actor.heroId) * blessings.damageMultiplier), result.critical, config.element, actor.heroId); this.spawnEffect('impacts/hit-spark', target.x, target.y, getElementTint(config.element)); if (sequence.comboTriggered || hit > 0) this.spawnDamageNumber(target.x, target.y - 62 - hit * 8, '连击! ' + result.amount, '#ffe66d'); if (hit === sequence.hits - 1) playSound(result.critical ? 'crit' : 'melee'); }); } }
+    useGameStore.getState().updateHero(actor.heroId, { ultimateEnergy: Math.min(100, runtime.ultimateEnergy + Math.round((useSkill ? 10 : 6) * blessings.ultEnergyMultiplier)), mp: Math.max(0, runtime.mp - (skill?.resourceCost ?? 0)) });
   }
 
   private executeSkill(heroId: HeroId, skill: SkillDef, target: MonsterActor): void {
@@ -531,6 +559,23 @@ export class BattleScene extends Phaser.Scene {
     const state = useGameStore.getState();
     this.monsters.forEach((monster) => {
       if (!monster.alive) return;
+      if (monster.isGoblin) {
+        monster.escapeTimer = Math.max(0, (monster.escapeTimer ?? 10) - dt);
+        monster.x -= Math.min(48 * dt, Math.max(0, monster.x - 90));
+        monster.y += Math.sin(this.time.now / 180) * 1.4;
+        monster.sprite.setPosition(monster.x, monster.y);
+        monster.label.setPosition(monster.x, monster.y - 46).setText(`💰 宝藏哥布林 · ${Math.ceil(monster.escapeTimer)}s逃跑!`);
+        monster.hpText.setPosition(monster.x, monster.y - 35);
+        this.drawMonsterBar(monster);
+        if (monster.escapeTimer <= 0) {
+          monster.alive = false;
+          this.spawnEffect('arcane/portal', monster.x, monster.y, 0xc084fc, 2.8);
+          this.spawnDamageNumber(monster.x, monster.y - 50, '哥布林钻传送门逃跑了！', '#c084fc');
+          monster.sprite.setAlpha(0); monster.label.setText(''); monster.hpText.setText(''); monster.bars.clear();
+          this.addCombatLog('system', '宝藏哥布林逃进了传送门，下次记得点击集火拦截！');
+        }
+        return;
+      }
       const tank = this.heroes[0]; const distance = Math.hypot(monster.x - tank.x, monster.y - tank.y);
       if (distance > 150) { monster.x -= Math.min(monster.def.moveSpeed * dt, distance - 150); monster.sprite.setPosition(monster.x, monster.y); monster.label.setPosition(monster.x, monster.y - 46); monster.hpText.setPosition(monster.x, monster.y - 35); }
       monster.attackTimer -= dt;
@@ -544,7 +589,37 @@ export class BattleScene extends Phaser.Scene {
     if (!monster.alive) return;
     amount = this.time.now < monster.shieldUntil ? Math.round(amount * 0.3) : amount;
     monster.hp = Math.max(0, monster.hp - amount);
-    if (sourceHeroId) { useGameStore.getState().recordCombat(sourceHeroId, 'damage', amount); const source = useGameStore.getState().party[sourceHeroId]; if (source.stats.healReduction > 0) monster.grievousWounds = Math.max(monster.grievousWounds, source.stats.healReduction); }
+    if (sourceHeroId) {
+      useGameStore.getState().recordCombat(sourceHeroId, 'damage', amount);
+      const source = useGameStore.getState().party[sourceHeroId];
+      if (source.stats.healReduction > 0) monster.grievousWounds = Math.max(monster.grievousWounds, source.stats.healReduction);
+      const blessings = aggregateBlessings(useGameStore.getState().activeBlessings);
+      if (blessings.lifestealRate > 0 && source.alive) {
+        const leech = Math.max(1, Math.round(amount * blessings.lifestealRate));
+        useGameStore.getState().updateHero(sourceHeroId, { hp: Math.min(source.maxHp, source.hp + leech) });
+      }
+      if (critical && blessings.meteorOnCritChance > 0 && Math.random() < blessings.meteorOnCritChance) {
+        this.spawnEffect('fire/meteor', monster.x, monster.y, 0xff8a32, 2.8);
+        const meteorDmg = Math.round(source.stats.damage * 1.5);
+        monster.hp = Math.max(0, monster.hp - meteorDmg);
+        this.spawnDamageNumber(monster.x, monster.y - 68, `☄ 陨石 ${meteorDmg}`, '#fb923c');
+      }
+      if (blessings.chainLightningChance > 0 && Math.random() < blessings.chainLightningChance) {
+        const other = this.monsters.find((m) => m.alive && m.def.id !== monster.def.id);
+        if (other) {
+          const arcDmg = Math.round(source.stats.damage * 0.9);
+          other.hp = Math.max(0, other.hp - arcDmg);
+          this.drawMonsterBar(other);
+          this.spawnEffect('lightning/lightning-strike', other.x, other.y, 0x38bdf8, 2.2);
+          this.spawnDamageNumber(other.x, other.y - 54, `⚡ ${arcDmg}`, '#7dd3fc');
+        }
+      }
+      if (!monster.def.isBoss && !monster.isGoblin && monster.hp > 0 && blessings.executeThreshold > 0 && monster.hp / monster.def.maxHp <= blessings.executeThreshold) {
+        monster.hp = 0;
+        this.spawnEffect('explosions/big-explosion', monster.x, monster.y, 0xf43f5e, 2.8);
+        this.spawnDamageNumber(monster.x, monster.y - 66, '☠ 斩杀！', '#fda4af');
+      }
+    }
     this.drawMonsterBar(monster);
     this.spawnDamageNumber(monster.x, monster.y - 48, String(amount), critical ? '#ffe66d' : (elementColors[element] ?? '#ffffff'));
     if (critical) {
@@ -575,6 +650,14 @@ export class BattleScene extends Phaser.Scene {
     const xpAward = monster.def.isBoss ? 120 : 24;
     this.runXp += xpAward;
     this.heroes.forEach((actor) => useGameStore.getState().gainXp(actor.heroId, xpAward));
+    if (monster.isGoblin) {
+      this.spawnEffect('explosions/firework-burst', monster.x, monster.y, 0xfbbf24, 3.6);
+      this.cameras.main.shake(300, 0.014);
+      this.spawnDamageNumber(monster.x, monster.y - 64, '💰 拦截宝藏哥布林！满地光柱！', '#fde047');
+      this.addCombatLog('loot', '💰 成功击杀宝藏哥布林，爆出大量高稀有度装备！');
+      this.spawnLoot(monster.x, monster.y, 'boss');
+      return;
+    }
     this.spawnLoot(monster.x, monster.y, monster.def.kind);
     if (monster.def.isBoss) this.cameras.main.shake(420, 0.016);
   }
@@ -586,13 +669,16 @@ export class BattleScene extends Phaser.Scene {
 
   private finishStage(): void {
     const stage = this.currentStage(); const state = useGameStore.getState();
-    const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1));
+    const streak = getStreakMultipliers(state.winStreak);
+    const blessings = aggregateBlessings(state.activeBlessings);
+    const rewardGold = Math.round(stage.rewardGold * (stage.goldMultiplier ?? 1) * streak.goldMultiplier * blessings.lootMultiplier);
     const rewardSouls = Math.round(stage.rewardSouls * (stage.materialsMultiplier ?? 1));
     state.addGold(rewardGold); state.addSouls(rewardSouls);
-    if (typeof localStorage !== 'undefined') saveToStorage(state.exportSave());
+    state.incrementWinStreak();
+    if (typeof localStorage !== 'undefined') saveToStorage(useGameStore.getState().exportSave());
     state.setRiftProgress(100);
     playSound('level');
-    this.addCombatLog('stage', stage.name + ' 清理完成，获得 ' + rewardGold + ' 金币与 ' + rewardSouls + ' 遗忘之魂。');
+    this.addCombatLog('stage', stage.name + ' 清理完成（🔥' + useGameStore.getState().winStreak + '连胜），获得 ' + rewardGold + ' 金币与 ' + rewardSouls + ' 遗忘之魂。');
     const rarityRank: Record<string, number> = { unique: 6, set: 5, legendary: 4, rare: 3, magic: 2, common: 1 };
     const sortedItems = [...this.runItems].sort((a, b) => (b.primal ? 10 : 0) + (rarityRank[b.rarity] ?? 0) - ((a.primal ? 10 : 0) + (rarityRank[a.rarity] ?? 0)));
     let nextLabel = '即将重新挑战本关';
@@ -603,7 +689,7 @@ export class BattleScene extends Phaser.Scene {
       this.pendingVictoryAction = 'next-rift';
       nextLabel = `即将深入：大秘境 第 ${nextFloor} 层`;
       this.awaitingVictoryContinue = true;
-      useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: true, riftFloor: clearedFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 4500, paused: false });
+      useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: true, riftFloor: clearedFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 6500, paused: false });
       return;
     }
     const currentIndex = ADVENTURE_STAGES.findIndex((entry) => entry.id === stage.id);
@@ -616,7 +702,7 @@ export class BattleScene extends Phaser.Scene {
       nextLabel = `即将继续刷图：${stage.name}`;
     }
     this.awaitingVictoryContinue = true;
-    state.setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: false, riftFloor: state.riftFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 4500, paused: false });
+    useGameStore.getState().setVictorySummary({ createdAt: Date.now(), stageName: stage.name, isRift: false, riftFloor: state.riftFloor, gold: this.runGold + rewardGold, souls: rewardSouls, xp: this.runXp, items: sortedItems, pets: [...new Set(this.runPets)], nextLabel, durationMs: 6500, paused: false });
   }
 
   private proceedAfterVictory(): void {
@@ -703,12 +789,19 @@ export class BattleScene extends Phaser.Scene {
     }
   }
   private applyHeroDamage(target: HeroActor, incoming: number, color: string): { hpDamage: number; remainingHp: number } {
-    const runtime = useGameStore.getState().party[target.heroId];
-    const shieldAbsorb = Math.min(runtime.stats.shield, incoming);
-    const hpDamage = Math.max(0, incoming - shieldAbsorb);
+    const state = useGameStore.getState();
+    const runtime = state.party[target.heroId];
+    if (state.activeShrine?.type === 'invuln' && state.activeShrine.expiresAt > Date.now()) {
+      this.spawnDamageNumber(target.x, target.y - 44, '🛡 无敌免疫', '#fde68a');
+      return { hpDamage: 0, remainingHp: runtime.hp };
+    }
+    const blessings = aggregateBlessings(state.activeBlessings);
+    const adjustedIncoming = Math.max(1, Math.round(incoming * blessings.incomingDamageMultiplier * (1 - blessings.damageReductionBonus)));
+    const shieldAbsorb = Math.min(runtime.stats.shield, adjustedIncoming);
+    const hpDamage = Math.max(0, adjustedIncoming - shieldAbsorb);
     const remainingHp = Math.max(0, runtime.hp - hpDamage);
-    useGameStore.getState().recordCombat(target.heroId, 'tanked', incoming);
-    useGameStore.getState().updateHero(target.heroId, {
+    state.recordCombat(target.heroId, 'tanked', adjustedIncoming);
+    state.updateHero(target.heroId, {
       hp: remainingHp,
       alive: remainingHp > 0,
       ...(shieldAbsorb > 0 ? { stats: { ...runtime.stats, shield: Math.max(0, runtime.stats.shield - shieldAbsorb) } } : {}),
@@ -730,7 +823,73 @@ export class BattleScene extends Phaser.Scene {
     monster.bars.fillStyle(monster.def.isBoss ? 0xffbd5c : monster.def.kind === 'elite' ? 0x71b8ff : 0xe26969, 1).fillRect(monster.x - width / 2, monster.y - 26, width * ratio, 6);
     monster.hpText.setPosition(monster.x, monster.y - 35).setText(`${Math.ceil(monster.hp).toLocaleString()}/${monster.def.maxHp.toLocaleString()}`); }
   private refreshHeroHud(): void { const now = Date.now(); this.heroes.forEach((actor) => { const runtime = useGameStore.getState().party[actor.heroId]; const shield = Math.round(runtime.stats.shield); actor.bars.clear(); actor.bars.fillStyle(0x241c2e, 0.95).fillRect(actor.x - 29, actor.y - 32, 58, 5).fillStyle(0x5fe18d, 1).fillRect(actor.x - 29, actor.y - 32, 58 * Math.max(0, runtime.hp / runtime.maxHp), 5); if (shield > 0) actor.bars.fillStyle(0xfde68a, 0.95).fillRect(actor.x - 29, actor.y - 34, 58 * Math.min(1, shield / Math.max(1, runtime.maxHp)), 2); actor.bars.fillStyle(0x241c2e, 0.95).fillRect(actor.x - 29, actor.y - 25, 58, 4).fillStyle(0xf1c875, 1).fillRect(actor.x - 29, actor.y - 25, 58 * (runtime.ultimateEnergy / 100), 4); actor.hpText.setPosition(actor.x, actor.y - 40).setText(runtime.alive ? `${Math.ceil(runtime.hp)}/${runtime.maxHp}` + (shield > 0 ? ` (+${shield})` : '') : '阵亡恢复中'); if (runtime.activeBuffs?.some((b) => b.expiresAt <= now)) useGameStore.getState().updateHero(actor.heroId, { activeBuffs: runtime.activeBuffs.filter((b) => b.expiresAt > now) }); }); }
-  private closestMonster(x: number, y: number): MonsterActor | undefined { return this.monsters.filter((monster) => monster.alive).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; }
+  private maybeSpawnTreasureGoblin(stageLevel: number): void {
+    const blessings = aggregateBlessings(useGameStore.getState().activeBlessings);
+    if (Math.random() > Math.min(0.65, 0.25 * blessings.eventRateMultiplier)) return;
+    const base = MONSTERS[0];
+    const maxHp = Math.round((260 + stageLevel * 120) * getStreakMultipliers(useGameStore.getState().winStreak).enemyHpMultiplier);
+    const x = 960;
+    const y = 210 + Math.random() * 190;
+    const sprite = this.add.sprite(x, y, 'custom-monster-monster_goblin.png').setScale(2.5).setTint(0xffdf4d).setDepth(30);
+    const label = this.add.text(x, y - 46, '💰 宝藏哥布林 · 10s逃跑!', { color: '#fde047', fontSize: '12px', fontFamily: 'Microsoft YaHei, sans-serif', fontStyle: 'bold', stroke: '#2c1900', strokeThickness: 4 }).setOrigin(0.5).setDepth(33);
+    const hpText = this.add.text(x, y - 35, '', { color: '#fef08a', fontSize: '10px', fontFamily: 'Consolas, monospace', fontStyle: 'bold', stroke: '#100a14', strokeThickness: 3 }).setOrigin(0.5).setDepth(33);
+    const bars = this.add.graphics().setDepth(32);
+    const goblin: MonsterActor = { def: { ...base, id: 'treasure-goblin-' + Date.now(), name: '宝藏哥布林', kind: 'elite', maxHp, attack: 1 }, sprite, label, hpText, bars, x, y, hp: maxHp, attackTimer: 99, specialTimer: 99, affixTimer: 99, affixIndex: 0, shieldUntil: 0, regenTimer: 0, grievousWounds: 0, isGoblin: true, escapeTimer: 10, alive: true };
+    sprite.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+      if (!goblin.alive) return;
+      this.focusedMonsterId = goblin.def.id;
+      this.spawnDamageNumber(goblin.x, goblin.y - 62, '🎯 集火拦截哥布林！', '#fde047');
+    });
+    this.monsters.push(goblin);
+    this.drawMonsterBar(goblin);
+    const alert = this.add.text(WORLD_WIDTH / 2, 114, '💰 宝藏哥布林入侵！点击集火 10 秒内拦截！', { color: '#fef08a', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '18px', fontStyle: 'bold', stroke: '#422006', strokeThickness: 5, backgroundColor: '#1a1106dd', padding: { x: 12, y: 5 } }).setOrigin(0.5).setDepth(110);
+    this.tweens.add({ targets: alert, alpha: 0, y: 92, delay: 2200, duration: 600, onComplete: () => alert.destroy() });
+  }
+  private maybeSpawnShrine(): void {
+    const blessings = aggregateBlessings(useGameStore.getState().activeBlessings);
+    if (Math.random() > Math.min(0.85, 0.45 * blessings.eventRateMultiplier)) return;
+    const types: ShrineType[] = ['frenzy', 'conduit', 'invuln'];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const def = SHRINE_DEFS[type];
+    const x = 440 + Math.random() * 240;
+    const y = 175 + Math.random() * 190;
+    const pillar = this.add.graphics();
+    pillar.fillStyle(def.tint, 0.16).fillCircle(0, 0, 34).lineStyle(2.5, def.tint, 0.9).strokeCircle(0, 0, 22).fillStyle(def.tint, 0.85).fillRect(-6, -18, 12, 32);
+    const title = this.add.text(0, -34, `✦ ${def.name}`, { color: def.color, fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', fontStyle: 'bold', stroke: '#0c0a12', strokeThickness: 4 }).setOrigin(0.5);
+    const hint = this.add.text(0, 26, '点击激活', { color: '#fef3c7', fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', backgroundColor: '#100c18cc', padding: { x: 5, y: 2 } }).setOrigin(0.5);
+    const container = this.add.container(x, y, [pillar, title, hint]).setDepth(36).setSize(68, 78).setInteractive({ useHandCursor: true });
+    this.tweens.add({ targets: container, y: y - 6, duration: 750, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    container.on('pointerdown', () => {
+      useGameStore.getState().activateShrine(type);
+      this.spawnEffect(type === 'conduit' ? 'lightning/lightning-strike' : 'holy/sunburst', x, y, def.tint, 3.2);
+      this.spawnDamageNumber(x, y - 44, `▲ 激活 ${def.name}！`, def.color);
+      container.destroy();
+      this.shrineContainer = undefined;
+    });
+    this.shrineContainer = container;
+  }
+  private updateShrineConduit(dt: number): void {
+    const shrine = useGameStore.getState().activeShrine;
+    if (!shrine || shrine.type !== 'conduit' || shrine.expiresAt <= Date.now()) return;
+    this.conduitTickTimer -= dt;
+    if (this.conduitTickTimer > 0) return;
+    this.conduitTickTimer = 0.8;
+    const avgDmg = Math.round(Object.values(useGameStore.getState().party).reduce((s, h) => s + h.stats.damage, 0) / 5 * 1.35);
+    this.monsters.filter((m) => m.alive).forEach((m) => {
+      this.spawnEffect('lightning/lightning-strike', m.x, m.y, 0x38bdf8, 2.5);
+      this.applyMonsterDamage(m, avgDmg, true, 'lightning', 'laopeng');
+    });
+  }
+  private updateFocusReticle(): void {
+    if (!this.focusReticle) this.focusReticle = this.add.graphics().setDepth(34);
+    this.focusReticle.clear();
+    if (!this.focusedMonsterId) return;
+    const target = this.monsters.find((m) => m.alive && m.def.id === this.focusedMonsterId);
+    if (!target) { this.focusedMonsterId = undefined; return; }
+    const pulse = 24 + Math.sin(this.time.now / 120) * 4;
+    this.focusReticle.lineStyle(2.5, 0xfb7185, 0.95).strokeCircle(target.x, target.y, pulse).lineBetween(target.x - pulse - 6, target.y, target.x - pulse + 4, target.y).lineBetween(target.x + pulse - 4, target.y, target.x + pulse + 6, target.y);
+  }
+  private closestMonster(x: number, y: number): MonsterActor | undefined { const focused = this.focusedMonsterId ? this.monsters.find((m) => m.alive && m.def.id === this.focusedMonsterId) : undefined; if (focused) return focused; return this.monsters.filter((monster) => monster.alive).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; }
   private lowestHealthHero(): HeroActor { return this.heroes.slice().sort((a, b) => { const party = useGameStore.getState().party; return party[a.heroId].hp / party[a.heroId].maxHp - party[b.heroId].hp / party[b.heroId].maxHp; })[0]; }
   private addCombatLog(kind: 'damage' | 'heal' | 'loot' | 'level-up' | 'stage' | 'system', message: string): void { useGameStore.getState().addCombatLog({ kind, message }); }
   private bindUltimateKeys(): void { const keyboard = this.input.keyboard; if (!keyboard) return; keyboard.on('keydown-ONE', () => useGameStore.getState().castUltimate('yanxiong')); keyboard.on('keydown-TWO', () => useGameStore.getState().castUltimate('laopeng')); keyboard.on('keydown-THREE', () => useGameStore.getState().castUltimate('laosi')); keyboard.on('keydown-FOUR', () => useGameStore.getState().castUltimate('xiaoshuo')); keyboard.on('keydown-FIVE', () => useGameStore.getState().castUltimate('wangmengxin')); }
