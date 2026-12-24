@@ -41,6 +41,7 @@ export class BattleScene extends Phaser.Scene {
   private focusReticle?: Phaser.GameObjects.Graphics;
   private shrineContainer?: Phaser.GameObjects.Container;
   private conduitTickTimer = 0;
+  private bossHudSyncTimer = 0;
   private skillCasts: Record<HeroId, number> = { yanxiong: 0, laopeng: 0, laosi: 0, xiaoshuo: 0, wangmengxin: 0 };
   private growthBadge?: Phaser.GameObjects.Text;
   private arenaTintLayer?: Phaser.GameObjects.Graphics;
@@ -95,12 +96,13 @@ export class BattleScene extends Phaser.Scene {
     this.updateMonsters(dt);
     this.updateShrineConduit(dt);
     this.updateFocusReticle();
+    this.syncBossHud(dt);
     if (isPartyWiped(useGameStore.getState().party)) { this.beginDefeat(); this.refreshHeroHud(); return; }
     this.refreshHeroHud();
     if (!this.waveTransitioning && this.monsters.length > 0 && this.monsters.every((monster) => !monster.alive)) this.finishWave();
   }
 
-  public shutdown(): void { this.vfx?.destroy(); this.ambientParticles.forEach((particle) => particle.graphics.destroy()); this.ambientParticles = []; this.torchGlows.forEach((glow) => glow.destroy()); this.torchGlows = []; useGameStore.getState().registerEngine({}); }
+  public shutdown(): void { this.vfx?.destroy(); this.ambientParticles.forEach((particle) => particle.graphics.destroy()); this.ambientParticles = []; this.torchGlows.forEach((glow) => glow.destroy()); this.torchGlows = []; useGameStore.getState().setBossHud(undefined); useGameStore.getState().registerEngine({}); }
 
   private drawArena(): void {
     const background = this.add.graphics().setDepth(-100);
@@ -662,7 +664,31 @@ export class BattleScene extends Phaser.Scene {
     if (monster.def.isBoss) this.cameras.main.shake(420, 0.016);
   }
 
+  private syncBossHud(dt: number): void {
+    this.bossHudSyncTimer += dt;
+    if (this.bossHudSyncTimer < 0.12) return;
+    this.bossHudSyncTimer = 0;
+    const goblin = this.monsters.find((m) => m.alive && m.isGoblin);
+    const boss = goblin ?? this.monsters.find((m) => m.alive && m.def.isBoss);
+    const store = useGameStore.getState();
+    if (!boss) {
+      if (store.bossHud) store.setBossHud(undefined);
+      return;
+    }
+    store.setBossHud({
+      id: boss.def.id,
+      name: boss.def.name,
+      hp: boss.hp,
+      maxHp: boss.def.maxHp,
+      tier: boss.isGoblin ? 'goblin' : store.inRift ? 'guardian' : 'boss',
+      grievousWounds: boss.grievousWounds,
+      escapeSec: boss.isGoblin ? Math.max(0, boss.escapeTimer ?? 0) : undefined,
+      focused: this.focusedMonsterId === boss.def.id,
+    });
+  }
+
   private finishWave(): void {
+    useGameStore.getState().setBossHud(undefined);
     this.waveTransitioning = true; const state = useGameStore.getState(); this.heroes.forEach((actor) => { const runtime = state.party[actor.heroId]; const heal = Math.round(runtime.maxHp * runtime.stats.triumphHeal); if (heal > 0) { state.updateHero(actor.heroId, { hp: Math.min(runtime.maxHp, runtime.hp + heal) }); state.recordCombat(actor.heroId, 'healing', heal); this.spawnDamageNumber(actor.x, actor.y - 46, `凯旋 +HP ${heal}`, '#6ee7b7'); } }); const stage = this.currentStage(); state.setRiftProgress(Math.round(((this.waveIndex + 1) / stage.waves) * 100));
     this.time.delayedCall(700, () => { if (state.inRift && !state.guardianSpawned && this.waveIndex + 1 >= stage.waves - 1) { this.waveIndex += 1; this.waveTransitioning = false; this.spawnWave(); } else if (this.waveIndex + 1 < stage.waves) { this.waveIndex += 1; this.waveTransitioning = false; this.spawnWave(); } else { this.finishStage(); } });
   }

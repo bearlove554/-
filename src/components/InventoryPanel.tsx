@@ -42,6 +42,7 @@ export function InventoryPanel(): ReactElement {
   const bag = useGameStore((state) => state.bag);
   const equipped = useGameStore((state) => state.equipped);
   const autoEquip = useGameStore((state) => state.autoEquipBetter);
+  const autoEquipAll = useGameStore((state) => state.autoEquipAll);
   const heroId = useGameStore((state) => state.selectedHeroId);
   const equip = useGameStore((state) => state.equipItem);
   const salvageOne = useGameStore((state) => state.salvageOne);
@@ -61,12 +62,19 @@ export function InventoryPanel(): ReactElement {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="text-sm font-black text-amber-100">背包 · {bag.length}/60</div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => autoEquipAll()}
+            className="rounded-md border border-amber-300/60 bg-gradient-to-r from-amber-500/20 to-emerald-500/20 px-2 py-1 text-[10px] font-black text-amber-100 transition hover:border-amber-200 hover:brightness-110"
+            title="智能为五位英雄一键穿戴各自更强的套装与高战力装备"
+          >
+            全队换装
+          </button>
           <button
             onClick={() => autoEquip(heroId)}
             className="rounded-md border border-emerald-400/45 bg-emerald-950/30 px-2 py-1 text-[10px] font-bold text-emerald-200 transition hover:border-emerald-300"
           >
-            一键穿戴更强
+            单人换装
           </button>
           <button
             onClick={salvageBasics}
@@ -161,6 +169,7 @@ function BagItem({
           <div className="min-w-0 flex-1">
             <div className="truncate text-[11px] font-bold" style={{ color }}>
               {item.name}
+              {(item.enhanceLevel ?? 0) > 0 && <span className="ml-1 text-amber-300">+{item.enhanceLevel}</span>}
             </div>
             <div className="text-[10px] text-zinc-500">
               {slotNames[item.slot]} · Lv.{item.level}
