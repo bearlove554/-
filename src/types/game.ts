@@ -241,6 +241,7 @@ export interface EquipmentItem {
   powerId?: string;
   uniqueId?: string;
   enchantedAffixIndex?: number;
+  enhanceLevel?: number;
   ancient?: boolean;
   primal?: boolean;
   beam?: 'none' | 'legendary' | 'set' | 'primal' | 'unique';
@@ -285,6 +286,15 @@ export interface SaveData {
   ownedPetIds?: string[];
   activePetIds?: string[];
   claimedMilestones?: string[];
+  cubeExtractedIds?: string[];
+  cubeActive?: CubeActive;
+}
+
+export type CubeSlot = 'weapon' | 'armor' | 'jewelry';
+export interface CubeActive {
+  weapon?: string;
+  armor?: string;
+  jewelry?: string;
 }
 
 export interface ParagonData { level: number; allocations: { primary: number; crit: number; attackSpeed: number; allResist: number }; }

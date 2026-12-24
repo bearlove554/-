@@ -70,6 +70,7 @@ export function Tooltip({ item, compare }: { item: EquipmentItem; compare?: Equi
           />
           <div className="min-w-0">
             <div className="truncate font-black" style={{ color: rarityColor[item.rarity] }}>
+              {item.enhanceLevel ? `${item.enhanceLevel >= 10 ? '★' : ''}+${item.enhanceLevel} ` : ''}
               {item.name}
             </div>
             <div className="mt-0.5 text-[10px] text-zinc-400">

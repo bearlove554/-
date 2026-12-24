@@ -22,7 +22,7 @@ import { saveToStorage, parseSave } from '@/engine/save';
 import { setAudioOptions } from '@/engine/audio';
 import type { GamePanel } from '@/types/game';
 
-const tabs: Array<[GamePanel, string]> = [['heroes', '英雄'], ['skills', '技能树'], ['inventory', '背包'], ['mystic', '附魔'], ['merchant', '秘商'], ['pets', '宠物'], ['codex', '图鉴']];
+const tabs: Array<[GamePanel, string]> = [['heroes', '英雄'], ['skills', '技能树'], ['inventory', '背包'], ['mystic', '工坊'], ['merchant', '秘商'], ['pets', '宠物'], ['codex', '图鉴']];
 
 export default function App(): ReactElement {
   const viewportRef = useRef<HTMLDivElement>(null); const gameRef = useRef<Phaser.Game | null>(null); const activePanel = useGameStore((state) => state.activePanel); const setActivePanel = useGameStore((state) => state.setActivePanel); const selectedHeroId = useGameStore((state) => state.selectedHeroId); const combatLog = useGameStore((state) => state.combatLog);
