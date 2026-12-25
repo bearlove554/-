@@ -128,30 +128,33 @@ export default function App(): ReactElement {
       <CloudSaveModal />
       <LootToastStack />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-2.5 lg:grid-cols-[minmax(0,1fr)_376px] lg:p-3">
-        <section className="relative flex min-h-[240px] h-[38vh] max-h-[380px] min-w-0 flex-col overflow-hidden rounded-xl border border-amber-300/15 bg-[#090d16] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.6)] lg:h-auto lg:max-h-none lg:min-h-0">
-          <div
-            ref={viewportRef}
-            className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden [&>canvas]:!h-full [&>canvas]:!w-full [&>canvas]:max-h-full [&>canvas]:max-w-full"
-          />
-          <BossHpBar />
-          <MassacreBadge />
-          <CombatMeter />
-          <VictoryBanner />
-          <UltimateCutIn />
-          <DefeatBanner />
-          {readyUltCount >= 2 && (
-            <button
-              type="button"
-              onClick={() => castAllReadyUltimates()}
-              className="absolute bottom-3 right-3 z-30 animate-bounce rounded-lg border border-amber-200/80 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-3.5 py-2 text-xs font-black text-zinc-950 shadow-[0_0_24px_rgba(251,191,36,0.55)] transition hover:brightness-110 active:scale-95"
-            >
-              🔥 全队大招齐射 (Space) ×{readyUltCount}
-            </button>
-          )}
-          <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md border border-amber-300/15 bg-zinc-950/80 px-3 py-1.5 text-[11px] text-zinc-400 backdrop-blur-sm sm:block">
-            按 <span className="font-bold text-amber-200">1-5</span> 单人大招 · <span className="font-bold text-amber-200">Space</span> 全队齐射 · <span className="font-bold text-rose-200">点怪集火</span> · <span className="font-bold text-sky-200">点神殿领增益</span>
-          </div>
-        </section>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+          <section className="relative flex min-h-[240px] h-[38vh] max-h-[380px] min-w-0 flex-col overflow-hidden rounded-xl border border-amber-300/15 bg-[#090d16] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.6)] lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1">
+            <div
+              ref={viewportRef}
+              className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden [&>canvas]:!h-full [&>canvas]:!w-full [&>canvas]:max-h-full [&>canvas]:max-w-full"
+            />
+            <BossHpBar />
+            <MassacreBadge />
+            <CombatMeter />
+            <VictoryBanner />
+            <UltimateCutIn />
+            <DefeatBanner />
+            {readyUltCount >= 2 && (
+              <button
+                type="button"
+                onClick={() => castAllReadyUltimates()}
+                className="absolute bottom-3 right-3 z-30 animate-bounce rounded-lg border border-amber-200/80 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-3.5 py-2 text-xs font-black text-zinc-950 shadow-[0_0_24px_rgba(251,191,36,0.55)] transition hover:brightness-110 active:scale-95"
+              >
+                🔥 全队大招齐射 (Space) ×{readyUltCount}
+              </button>
+            )}
+            <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md border border-amber-300/15 bg-zinc-950/80 px-3 py-1.5 text-[11px] text-zinc-400 backdrop-blur-sm sm:block">
+              按 <span className="font-bold text-amber-200">1-5</span> 单人大招 · <span className="font-bold text-amber-200">Space</span> 全队齐射 · <span className="font-bold text-rose-200">点怪集火</span> · <span className="font-bold text-sky-200">点神殿领增益</span>
+            </div>
+          </section>
+          <PartyBar />
+        </div>
 
         <aside className="flex flex-col rounded-xl border border-amber-300/15 bg-[#0d0c14] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.55)] lg:min-h-0 lg:overflow-hidden">
           <MilestoneBar />
@@ -218,7 +221,6 @@ export default function App(): ReactElement {
           </div>
         </aside>
       </main>
-      <PartyBar />
       {offlineSummary && (
         <div className="fixed inset-0 z-[200] grid place-items-center bg-black/75 p-4 backdrop-blur-xs">
           <div className="w-full max-w-sm rounded-xl border border-amber-300/35 bg-[#12101c] p-5 shadow-2xl">
