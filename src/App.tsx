@@ -44,6 +44,7 @@ export default function App(): ReactElement {
   const activePanel = useGameStore((state) => state.activePanel);
   const setActivePanel = useGameStore((state) => state.setActivePanel);
   const selectedHeroId = useGameStore((state) => state.selectedHeroId);
+  const setSelectedHero = useGameStore((state) => state.setSelectedHero);
   const combatLog = useGameStore((state) => state.combatLog);
   const party = useGameStore((state) => state.party);
   const skillTrees = useGameStore((state) => state.skillTrees);
@@ -188,6 +189,38 @@ export default function App(): ReactElement {
               );
             })}
           </div>
+          {(activePanel === 'heroes' || activePanel === 'skills' || activePanel === 'inventory') && (
+            <div className="grid grid-cols-5 gap-1 border-b border-white/[0.06] bg-[#100e19] px-2 py-1.5">
+              {HEROES.map((hero) => {
+                const active = selectedHeroId === hero.id;
+                const canSkill = SKILL_TREES[hero.id].some((node) => canAllocateNode(hero.id, party[hero.id].level, skillTrees[hero.id], node.id));
+                return (
+                  <button
+                    key={hero.id}
+                    type="button"
+                    onClick={() => setSelectedHero(hero.id)}
+                    className={
+                      'relative flex items-center justify-center gap-1 rounded-md border px-1 py-1 text-[10px] font-black transition ' +
+                      (active
+                        ? 'border-amber-300/75 bg-amber-400/15 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.18)]'
+                        : 'border-zinc-800/90 bg-zinc-950/60 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200')
+                    }
+                  >
+                    <img
+                      src={import.meta.env.BASE_URL + 'assets/custom/hero_' + hero.id + '_portrait.png'}
+                      alt=""
+                      className="h-4 w-4 shrink-0 rounded-sm object-cover"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                    <span className="truncate" style={{ color: active ? hero.color : undefined }}>
+                      {hero.name}
+                    </span>
+                    {canSkill && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="p-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {activePanel === 'heroes' && <HeroDetailPanel heroId={selectedHeroId} />}
             {activePanel === 'skills' && <SkillTreePanel />}
