@@ -122,13 +122,13 @@ export default function App(): ReactElement {
     kind === 'loot' ? 'text-amber-300' : kind === 'heal' ? 'text-emerald-300' : kind === 'damage' ? 'text-rose-300' : kind === 'stage' ? 'text-purple-300' : 'text-sky-300';
 
   return (
-    <div className="flex min-h-full flex-col bg-[#08070d] text-zinc-100 lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <div className="flex min-h-[100dvh] flex-col bg-[#08070d] pb-[env(safe-area-inset-bottom)] text-zinc-100 lg:h-full lg:min-h-0 lg:overflow-hidden lg:pb-0">
       <StageHeader />
       <IdleBar />
       <CloudSaveModal />
       <LootToastStack />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-2.5 lg:grid-cols-[minmax(0,1fr)_376px] lg:p-3">
-        <section className="relative flex min-h-[260px] h-[40vh] min-w-0 flex-col overflow-hidden rounded-xl border border-amber-300/15 bg-[#090d16] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.6)] lg:h-auto lg:min-h-0">
+        <section className="relative flex min-h-[240px] h-[38vh] max-h-[380px] min-w-0 flex-col overflow-hidden rounded-xl border border-amber-300/15 bg-[#090d16] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.6)] lg:h-auto lg:max-h-none lg:min-h-0">
           <div
             ref={viewportRef}
             className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden [&>canvas]:!h-full [&>canvas]:!w-full [&>canvas]:max-h-full [&>canvas]:max-w-full"
@@ -153,7 +153,7 @@ export default function App(): ReactElement {
           </div>
         </section>
 
-        <aside className="flex min-h-[420px] flex-col overflow-hidden rounded-xl border border-amber-300/15 bg-[#0d0c14] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.55)] lg:min-h-0">
+        <aside className="flex flex-col rounded-xl border border-amber-300/15 bg-[#0d0c14] shadow-[inset_0_1px_0_rgba(255,215,130,0.06),0_16px_48px_rgba(0,0,0,0.55)] lg:min-h-0 lg:overflow-hidden">
           <MilestoneBar />
           <div className="grid grid-cols-7 border-b border-amber-300/15 bg-[#12101c]">
             {tabs.map(([id, label]) => {
@@ -185,7 +185,7 @@ export default function App(): ReactElement {
               );
             })}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+          <div className="p-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {activePanel === 'heroes' && <HeroDetailPanel heroId={selectedHeroId} />}
             {activePanel === 'skills' && <SkillTreePanel />}
             {activePanel === 'inventory' && <InventoryPanel />}
